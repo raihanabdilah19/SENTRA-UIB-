@@ -1009,11 +1009,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ...currentKop,
         ...patch,
       };
-      if (patch.baris2 !== undefined) {
-        nextKop.instansi = `${nextKop.baris1 || DEFAULT_KOP_SURAT.baris1} ${patch.baris2}`.trim();
+      if (
+        patch.baris1 !== undefined ||
+        patch.baris2 !== undefined ||
+        patch.showBaris1 !== undefined ||
+        patch.showBaris2 !== undefined
+      ) {
+        nextKop.instansi = [
+          nextKop.showBaris1 !== false ? nextKop.baris1 : '',
+          nextKop.showBaris2 !== false ? nextKop.baris2 : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
       }
-      if (patch.baris4 !== undefined) {
-        nextKop.namaSistem = `${nextKop.baris3 || DEFAULT_KOP_SURAT.baris3} - ${patch.baris4}`.trim();
+      if (
+        patch.baris3 !== undefined ||
+        patch.baris4 !== undefined ||
+        patch.showBaris3 !== undefined
+      ) {
+        nextKop.namaSistem = [
+          nextKop.showBaris3 !== false ? nextKop.baris3 : '',
+          nextKop.baris4,
+        ]
+          .filter(Boolean)
+          .join(' - ')
+          .trim();
       }
       if (patch.baris5 !== undefined) {
         nextKop.subJudul = patch.baris5;

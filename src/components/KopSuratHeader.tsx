@@ -37,6 +37,9 @@ export const KopSuratHeader: React.FC<KopSuratHeaderProps> = ({ printDate }) => 
   const showRight = kopSurat.showRightLogo ?? true;
   const resolvedLeftLogo = kopSurat.logoUrl?.trim() || DEFAULT_KOP_SURAT.logoUrl;
   const resolvedRightLogo = kopSurat.rightLogoUrl?.trim() || '';
+  const showBaris1 = kopSurat.showBaris1 ?? true;
+  const showBaris2 = kopSurat.showBaris2 ?? true;
+  const showBaris3 = kopSurat.showBaris3 ?? true;
   const baris1 = kopSurat.baris1 ?? DEFAULT_KOP_SURAT.baris1;
   const baris2 = kopSurat.baris2 ?? DEFAULT_KOP_SURAT.baris2;
   const baris3 = kopSurat.baris3 ?? DEFAULT_KOP_SURAT.baris3;
@@ -54,19 +57,19 @@ export const KopSuratHeader: React.FC<KopSuratHeaderProps> = ({ printDate }) => 
           className="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0"
         />
 
-        {/* Teks Tengah Kop Surat (6 Baris / Paragraf) */}
+        {/* Teks Tengah Kop Surat */}
         <div className="flex-1 min-w-0 text-center px-1 space-y-0.5">
-          {baris1 && (
+          {showBaris1 && baris1 && (
             <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-slate-900 break-words leading-tight">
               {baris1}
             </p>
           )}
-          {baris2 && (
+          {showBaris2 && baris2 && (
             <h1 className="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-slate-900 break-words leading-tight">
               {baris2}
             </h1>
           )}
-          {baris3 && (
+          {showBaris3 && baris3 && (
             <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-slate-800 break-words leading-tight">
               {baris3}
             </p>

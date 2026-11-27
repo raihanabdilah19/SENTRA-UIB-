@@ -182,6 +182,9 @@ export interface KopSuratConfig {
   baris4?: string;
   baris5?: string;
   baris6?: string;
+  showBaris1?: boolean;
+  showBaris2?: boolean;
+  showBaris3?: boolean;
   instansi: string;
   namaSistem: string;
   subJudul: string;

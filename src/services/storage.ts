@@ -128,6 +128,9 @@ export const DEFAULT_KOP_SURAT: KopSuratConfig = {
   baris4: 'UNIVERSITAS ISLAM BOGOR',
   baris5: 'Jl. Moh Nur No 112 Leuwimekar Leuwiliang Bogor 16640 Jawa Barat',
   baris6: 'IG: @hmpsmpi.uib | Email: hmpsmpi@uib.ac.id | Narahubung: 08xx-xxxx-xxxx',
+  showBaris1: true,
+  showBaris2: true,
+  showBaris3: true,
   instansi: 'HIMPUNAN MAHASISWA PROGRAM STUDI MANAJEMEN PENDIDIKAN ISLAM',
   namaSistem: 'FAKULTAS AGAMA ISLAM - UNIVERSITAS ISLAM BOGOR',
   subJudul: 'Jl. Moh Nur No 112 Leuwimekar Leuwiliang Bogor 16640 Jawa Barat',
@@ -153,7 +156,20 @@ export const normalizeKopSurat = (raw?: Partial<KopSuratConfig>): KopSuratConfig
     baris4: raw?.baris4 ?? DEFAULT_KOP_SURAT.baris4,
     baris5: raw?.baris5 ?? DEFAULT_KOP_SURAT.baris5,
     baris6: raw?.baris6 ?? DEFAULT_KOP_SURAT.baris6,
+    showBaris1: raw?.showBaris1 ?? true,
+    showBaris2: raw?.showBaris2 ?? true,
+    showBaris3: raw?.showBaris3 ?? true,
   };
+};
+
+const formatExcelKopTitle = (kop: KopSuratConfig): string => {
+  const parts = [
+    kop.showBaris1 !== false ? kop.baris1?.trim() : '',
+    kop.showBaris2 !== false ? kop.baris2?.trim() : '',
+    kop.showBaris3 !== false ? kop.baris3?.trim() : '',
+    kop.baris4?.trim(),
+  ].filter(Boolean);
+  return parts.join(' — ') || kop.instansi;
 };
 
 export const INITIAL_STATE: AppStateData = {
@@ -580,7 +596,7 @@ export const exportSuratMasukToExcel = (
 ): void => {
   const kop = normalizeKopSurat(kopSurat);
   const aoa: (string | number)[][] = [
-    [`${kop.baris1} ${kop.baris2} — ${kop.baris3} ${kop.baris4}`],
+    [formatExcelKopTitle(kop)],
     ['BUKU AGENDA SURAT MASUK (FORMAT A4)'],
     [`${kop.baris5}${kop.baris6 ? ` | ${kop.baris6}` : ''} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
@@ -656,7 +672,7 @@ export const exportKeuanganToExcel = (
   const saldoAkhir = transactions.length > 0 ? transactions[0].saldoSetelah : 0;
 
   const aoa: (string | number)[][] = [
-    [`${kop.baris1} ${kop.baris2} — ${kop.baris3} ${kop.baris4}`],
+    [formatExcelKopTitle(kop)],
     ['BUKU KAS KEUANGAN ORGANISASI (FORMAT A4)'],
     [`${kop.baris5}${kop.baris6 ? ` | ${kop.baris6}` : ''} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
@@ -790,7 +806,7 @@ export const exportSuratKeluarToExcel = (
 ): void => {
   const kop = normalizeKopSurat(kopSurat);
   const aoa: (string | number)[][] = [
-    [`${kop.baris1} ${kop.baris2} — ${kop.baris3} ${kop.baris4}`],
+    [formatExcelKopTitle(kop)],
     ['BUKU AGENDA SURAT KELUAR (FORMAT A4)'],
     [`${kop.baris5}${kop.baris6 ? ` | ${kop.baris6}` : ''} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
