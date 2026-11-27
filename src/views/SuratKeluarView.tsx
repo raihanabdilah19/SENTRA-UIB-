@@ -19,8 +19,8 @@ import { PrintA4SuratKeluarModal } from '../components/modals/PrintA4SuratKeluar
 export const SuratKeluarView: React.FC = () => {
   const {
     state,
+    kopSurat,
     setActiveModal,
-    updateSuratKeluar,
     deleteSuratKeluar,
     showToast,
   } = useApp();
@@ -47,7 +47,7 @@ export const SuratKeluarView: React.FC = () => {
       return;
     }
     const filename = `Buku_Agenda_Surat_Keluar_A4_${new Date().toISOString().split('T')[0]}.xlsx`;
-    exportSuratKeluarToExcel(state.suratKeluar, filename);
+    exportSuratKeluarToExcel(state.suratKeluar, filename, kopSurat);
     showToast('Download Berhasil', `Spreadsheet ${filename} berhasil diunduh dalam format A4 siap cetak.`, 'success');
   };
 
@@ -173,9 +173,6 @@ export const SuratKeluarView: React.FC = () => {
                 <th className="py-3 px-4 border-r border-blue-100/50 dark:border-slate-800">
                   Keterangan
                 </th>
-                <th className="py-3 px-4 whitespace-nowrap">
-                  Status
-                </th>
                 <th className="py-3 px-4 text-right whitespace-nowrap">
                   Aksi
                 </th>
@@ -184,7 +181,7 @@ export const SuratKeluarView: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {filteredLetters.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-14 text-center">
+                  <td colSpan={7} className="py-14 text-center">
                     <div className="flex flex-col items-center justify-center max-w-sm mx-auto">
                       <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 flex items-center justify-center mb-3 border border-blue-100 dark:border-blue-800">
                         <FileSpreadsheet className="w-6 h-6 text-blue-600" />
@@ -253,27 +250,6 @@ export const SuratKeluarView: React.FC = () => {
                       <p className="line-clamp-2">
                         {letter.keterangan || '-'}
                       </p>
-                    </td>
-
-                    {/* Status Badge */}
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <select
-                        value={letter.status}
-                        onChange={(e) =>
-                          updateSuratKeluar(letter.id, { status: e.target.value as any })
-                        }
-                        className={`text-[11px] font-bold rounded-lg px-2.5 py-1 border-0 cursor-pointer ${
-                          letter.status === 'Terkirim'
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                            : letter.status === 'Menunggu TTD'
-                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
-                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800'
-                        }`}
-                      >
-                        <option value="Terkirim">Terkirim</option>
-                        <option value="Menunggu TTD">Menunggu TTD</option>
-                        <option value="Draft">Draft</option>
-                      </select>
                     </td>
 
                     {/* Actions */}

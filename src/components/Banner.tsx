@@ -12,7 +12,7 @@ export const Banner: React.FC = () => {
       <div className="absolute top-6 left-0 w-44 h-4 bg-gradient-to-r from-amber-400 to-transparent opacity-60 -skew-x-45 transform -translate-x-6 pointer-events-none" />
 
       <div className="relative z-10 flex flex-col md:flex-row items-center justify-between p-4 sm:p-6 md:p-8 gap-4 sm:gap-6">
-        {/* Left: UIB Logo & SENTRA UIB Branding */}
+        {/* Left: UIB Logo & SIAKSI Branding */}
         <div className="flex flex-col sm:flex-row items-center gap-3.5 sm:gap-5 w-full md:w-auto">
           {/* Official Universitas Islam Bogor Logo (B44) */}
           <div className="flex w-14 h-14 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded-2xl bg-white p-1.5 sm:p-2 items-center justify-center shrink-0 shadow-lg shadow-black/20 group">
@@ -25,10 +25,10 @@ export const Banner: React.FC = () => {
 
           <div className="space-y-0.5 sm:space-y-1 text-center sm:text-left min-w-0">
             <h2 className="text-lg sm:text-2xl md:text-3xl lg:text-4xl font-extrabold tracking-tight text-white drop-shadow-sm">
-              SENTRA <span className="text-amber-400">UIB</span>
+              SIAK<span className="text-amber-400">SI</span>
             </h2>
             <p className="text-xs sm:text-sm md:text-base font-semibold text-blue-100 leading-snug">
-              Sistem Elektronik Administrasi Organisasi
+              Sistem Informasi Administrasi dan Kesekretariatan Ormawa UIB
             </p>
             <p className="text-[11px] sm:text-xs md:text-sm text-blue-200/90 font-medium italic">
               &quot;Tertib Administrasi, Progresif Berorganisasi&quot;

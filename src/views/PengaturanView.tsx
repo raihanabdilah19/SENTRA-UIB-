@@ -15,9 +15,12 @@ import {
   Mail,
   Send,
   Lock,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { exportBackupJSON } from '../services/storage';
+import { KopSuratEditor } from '../components/KopSuratEditor';
+import { KopSuratHeader } from '../components/KopSuratHeader';
 
 export const PengaturanView: React.FC = () => {
   const {
@@ -31,7 +34,13 @@ export const PengaturanView: React.FC = () => {
     showToast,
   } = useApp();
 
-  const [activeSection, setActiveSection] = useState<'theme' | 'integrations' | 'backup' | 'security'>('theme');
+  const [activeSection, setActiveSection] = useState<'kop' | 'theme' | 'integrations' | 'backup' | 'security'>('kop');
+
+  const previewDate = new Date().toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 
   // Integrations form state
   const [googleDriveEnabled, setGoogleDriveEnabled] = useState(state.integrations.googleDriveEnabled);
@@ -102,48 +111,84 @@ export const PengaturanView: React.FC = () => {
       </div>
 
       {/* Nav Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
+        <button
+          onClick={() => setActiveSection('kop')}
+          className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            activeSection === 'kop'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <ImageIcon className="w-4 h-4 shrink-0" /> Kop Surat &amp; Keuangan
+        </button>
         <button
           onClick={() => setActiveSection('theme')}
-          className={`py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+          className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeSection === 'theme'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Palette className="w-4 h-4" /> Kustomisasi Tema
+          <Palette className="w-4 h-4 shrink-0" /> Kustomisasi Tema
         </button>
         <button
           onClick={() => setActiveSection('integrations')}
-          className={`py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+          className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeSection === 'integrations'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Globe className="w-4 h-4" /> Integrasi API Pihak Ketiga
+          <Globe className="w-4 h-4 shrink-0" /> Integrasi API
         </button>
         <button
           onClick={() => setActiveSection('backup')}
-          className={`py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+          className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeSection === 'backup'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Cloud className="w-4 h-4" /> Pencadangan Cloud
+          <Cloud className="w-4 h-4 shrink-0" /> Pencadangan Cloud
         </button>
         <button
           onClick={() => setActiveSection('security')}
-          className={`py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+          className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer col-span-2 sm:col-span-1 ${
             activeSection === 'security'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Shield className="w-4 h-4" /> Keamanan & Enkripsi
+          <Shield className="w-4 h-4 shrink-0" /> Keamanan &amp; Enkripsi
         </button>
       </div>
+
+      {/* SECTION 0: KOP SURAT & KEUANGAN */}
+      {activeSection === 'kop' && (
+        <div className="space-y-4">
+          <KopSuratEditor />
+
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200/90 dark:border-slate-800 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+                  Pratinjau Kop Aktif pada Dokumen A4
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Tampilan ini akan otomatis dipakai pada PDF/Cetak A4 Surat Masuk, Surat Keluar, dan Buku Kas Keuangan.
+                </p>
+              </div>
+            </div>
+            <div className="bg-white text-slate-900 p-5 sm:p-6 rounded-xl border border-slate-300 shadow-inner overflow-x-auto">
+              <KopSuratHeader printDate={previewDate} />
+              <div className="text-center py-2 text-[11px] text-slate-400 italic">
+                [ Isi Tabel Surat Masuk / Surat Keluar / Laporan Keuangan &amp; Tanda Tangan ]
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* SECTION 1: THEME CUSTOMIZATION */}
       {activeSection === 'theme' && (
@@ -235,7 +280,7 @@ export const PengaturanView: React.FC = () => {
               Sinkronisasi Cloud & API Pihak Ketiga
             </h3>
             <p className="text-[11px] sm:text-xs text-slate-500">
-              Hubungkan SENTRA UIB dengan Google Drive, bot Telegram, dan webhook server eksternal
+              Hubungkan SIAKSI dengan Google Drive, bot Telegram, dan webhook server eksternal
             </p>
           </div>
 

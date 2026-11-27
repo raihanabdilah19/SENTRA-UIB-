@@ -16,7 +16,7 @@ export const EmailLogsModal: React.FC = () => {
     const newLog = sendSimulatedEmail(
       testEmail,
       testSubject,
-      `Halo Pengurus,\n\nIni adalah pengujian otomatis pengiriman email notifikasi dari SENTRA UIB.\n\nSistem bekerja secara optimal.\n\nWaktu: ${new Date().toLocaleString('id-ID')}`
+      `Halo Pengurus,\n\nIni adalah pengujian otomatis pengiriman email notifikasi dari SIAKSI.\n\nSistem bekerja secara optimal.\n\nWaktu: ${new Date().toLocaleString('id-ID')}`
     );
     setLogs((prev) => [newLog, ...prev]);
     showToast('Email Notifikasi Terkirim', `Terkirim ke ${testEmail}`, 'success');

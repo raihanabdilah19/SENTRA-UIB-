@@ -74,10 +74,10 @@ export const AuthView: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <h1 className="text-base sm:text-xl md:text-2xl font-extrabold tracking-tight text-white leading-tight truncate">
-                  SENTRA <span className="text-amber-400">UIB</span>
+                  SIAK<span className="text-amber-400">SI</span>
                 </h1>
                 <p className="text-[11px] sm:text-xs md:text-sm font-semibold text-blue-100 leading-snug">
-                  Sistem Elektronik Administrasi Organisasi
+                  Sistem Informasi Administrasi dan Kesekretariatan Ormawa UIB
                 </p>
               </div>
             </div>

@@ -18,7 +18,7 @@ import { formatRupiah, exportKeuanganToExcel, exportKeuanganToCSV } from '../ser
 import { PrintA4KeuanganModal } from '../components/modals/PrintA4KeuanganModal';
 
 export const KeuanganView: React.FC = () => {
-  const { state, setActiveModal, deleteTransaksi, showToast } = useApp();
+  const { state, kopSurat, setActiveModal, deleteTransaksi, showToast } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedType, setSelectedType] = useState('Semua');
@@ -49,7 +49,7 @@ export const KeuanganView: React.FC = () => {
       return;
     }
     const filename = `Laporan_Keuangan_Kas_A4_${new Date().toISOString().split('T')[0]}.xlsx`;
-    exportKeuanganToExcel(state.transaksi, filename);
+    exportKeuanganToExcel(state.transaksi, filename, kopSurat);
     showToast(
       'Download Berhasil',
       `Spreadsheet ${filename} berhasil diunduh dengan format Pemasukan, Pengeluaran & Saldo Akhir A4.`,
@@ -122,7 +122,7 @@ export const KeuanganView: React.FC = () => {
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
           <input
             type="text"
-            placeholder="Cari transaksi, pos biaya, atau PJ..."
+            placeholder="Cari sumber dana, alokasi, atau PJ..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -192,12 +192,12 @@ export const KeuanganView: React.FC = () => {
               <tr className="bg-slate-50 dark:bg-slate-850 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider text-[11px]">
                 <th className="py-3.5 px-3.5 text-center w-12 border-r border-slate-200/60 dark:border-slate-800">No</th>
                 <th className="py-3.5 px-4 whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-28">Tanggal</th>
-                <th className="py-3.5 px-4 border-r border-slate-200/60 dark:border-slate-800">Uraian / Keterangan Transaksi</th>
-                <th className="py-3.5 px-4 whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-28">Kategori Pos</th>
+                <th className="py-3.5 px-4 border-r border-slate-200/60 dark:border-slate-800">Sumber Dana</th>
+                <th className="py-3.5 px-4 whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-28">Alokasi</th>
                 <th className="py-3.5 px-4 text-right whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-32 text-emerald-700 dark:text-emerald-400">Pemasukan (Rp)</th>
                 <th className="py-3.5 px-4 text-right whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-32 text-amber-700 dark:text-amber-400">Pengeluaran (Rp)</th>
                 <th className="py-3.5 px-4 text-right whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-36 font-bold text-slate-900 dark:text-white">Saldo Akhir (Rp)</th>
-                <th className="py-3.5 px-4 whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-32">Bukti / PJ</th>
+                <th className="py-3.5 px-4 whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800 w-32">Penanggung Jawab</th>
                 <th className="py-3.5 px-4 text-right whitespace-nowrap w-16">Aksi</th>
               </tr>
             </thead>
@@ -270,14 +270,6 @@ export const KeuanganView: React.FC = () => {
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         </span>
                       </div>
-                      {trx.buktiName && (
-                        <span
-                          className="text-[10px] text-blue-500 underline block cursor-pointer mt-0.5"
-                          onClick={() => showToast('Bukti Kwitansi', `Membuka lampiran ${trx.buktiName}`, 'info')}
-                        >
-                          {trx.buktiName}
-                        </span>
-                      )}
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <button

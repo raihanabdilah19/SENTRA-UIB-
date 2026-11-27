@@ -13,6 +13,7 @@ import {
   saveAccountAppData,
   normalizeAccountName,
   formatRupiah,
+  DEFAULT_KOP_SURAT,
 } from '../services/storage';
 import {
   CloudSessionMeta,
@@ -43,6 +44,7 @@ import {
   ThemeSettings,
   ThirdPartyIntegrationConfig,
   CloudBackupInfo,
+  KopSuratConfig,
 } from '../types';
 import { playNotificationChime, sendSimulatedEmail } from '../services/notificationService';
 
@@ -54,6 +56,8 @@ export type NavTab =
   | 'buku-agenda'
   | 'arsip'
   | 'proposal-lpj'
+  | 'proposal'
+  | 'lpj'
   | 'keuangan'
   | 'rencana-agenda'
   | 'kejadian-penting'
@@ -69,6 +73,7 @@ export type ActiveModal =
   | 'input-surat-keluar'
   | 'upload-dokumen'
   | 'input-proposal'
+  | 'input-lpj'
   | 'input-keuangan'
   | 'input-agenda'
   | 'input-kejadian-penting'
@@ -146,6 +151,9 @@ interface AppContextType {
   addNotification: (item: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => void;
 
   // Settings & Theme
+  kopSurat: KopSuratConfig;
+  updateKopSurat: (patch: Partial<KopSuratConfig>) => void;
+  resetKopSurat: () => void;
   updateTheme: (theme: Partial<ThemeSettings>) => void;
   updateIntegrations: (integrations: Partial<ThirdPartyIntegrationConfig>) => void;
   updateBackupInfo: (info: Partial<CloudBackupInfo>) => void;
@@ -363,7 +371,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (state.integrations.emailSmtpEnabled && state.integrations.notificationEmail) {
       sendSimulatedEmail(
         state.integrations.notificationEmail,
-        `[SENTRA UIB] ${item.title}`,
+        `[SIAKSI] ${item.title}`,
         `${item.message}\n\nWaktu: ${new Date().toLocaleString('id-ID')}\nPengguna: ${state.currentUser.name}`
       );
     }
@@ -560,7 +568,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       name: cleanName,
       password: cleanPassword,
       role: updated.role || state.currentUser.role || 'superadmin',
-      division: 'SENTRA UIB',
+      division: 'SIAKSI',
       lastActive: 'Aktif Sekarang',
     };
 
@@ -662,7 +670,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       tanggalSurat: item.tanggalTerima || item.tanggalSurat,
       nomorSurat: item.nomorSurat,
       perihal: item.perihal,
-      dituju: item.disposisiKepada || 'Ketua Umum & Sekretaris',
+      dituju: item.disposisiKepada || 'Ketua & Sekretaris',
       keterangan: item.keterangan || item.catatanDisposisi || `Status: ${item.status}`,
       penerima: item.penerima || item.pengirim || state.currentUser.name,
       jenisSurat: 'Masuk',
@@ -830,7 +838,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       title: `${item.jenis} Baru Diajukan`,
       message: `${item.judul} membutuhkan peninjauan dan persetujuan.`,
       type: 'proposal',
-      linkTo: 'proposal-lpj',
+      linkTo: item.jenis === 'LPJ' ? 'lpj' : 'proposal',
     });
     showToast('Berkas Diserahkan', `${item.jenis} ${item.judul} berhasil didaftarkan.`, 'success');
   };
@@ -991,6 +999,41 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     showToast('Preferensi Tampilan', 'Tema antarmuka berhasil disesuaikan.', 'success');
   };
 
+  const kopSurat: KopSuratConfig = {
+    ...DEFAULT_KOP_SURAT,
+    ...(state.integrations.kopSurat || {}),
+  };
+
+  const updateKopSurat = (patch: Partial<KopSuratConfig>) => {
+    setState((prev) => {
+      const currentKop: KopSuratConfig = {
+        ...DEFAULT_KOP_SURAT,
+        ...(prev.integrations.kopSurat || {}),
+      };
+      return {
+        ...prev,
+        integrations: {
+          ...prev.integrations,
+          kopSurat: {
+            ...currentKop,
+            ...patch,
+          },
+        },
+      };
+    });
+  };
+
+  const resetKopSurat = () => {
+    setState((prev) => ({
+      ...prev,
+      integrations: {
+        ...prev.integrations,
+        kopSurat: { ...DEFAULT_KOP_SURAT },
+      },
+    }));
+    showToast('Kop Surat Direset', 'Kop surat & keuangan dikembalikan ke pengaturan default SIAKSI.', 'info');
+  };
+
   const updateIntegrations = (patch: Partial<ThirdPartyIntegrationConfig>) => {
     setState((prev) => ({
       ...prev,
@@ -1093,6 +1136,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         markNotificationAsRead,
         markAllNotificationsAsRead,
         addNotification,
+        kopSurat,
+        updateKopSurat,
+        resetKopSurat,
         updateTheme,
         updateIntegrations,
         updateBackupInfo,

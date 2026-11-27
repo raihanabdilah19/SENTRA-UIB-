@@ -9,6 +9,7 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   AppStateData,
+  DEFAULT_KOP_SURAT,
   INITIAL_STATE,
   createFreshAccountData,
   loadAccountAppData,
@@ -197,7 +198,10 @@ export const sanitizeStatePayloadForCloud = (
       state.currentUser.avatar ||
       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     nim: state.currentUser.nim || '',
-    division: state.currentUser.division || 'SENTRA UIB',
+    division:
+      state.currentUser.division && state.currentUser.division !== 'SENTRA UIB'
+        ? state.currentUser.division
+        : 'SIAKSI',
     phone: state.currentUser.phone || '',
     lastActive: state.currentUser.lastActive || 'Aktif Sekarang',
   };
@@ -216,7 +220,14 @@ export const sanitizeStatePayloadForCloud = (
     aktivitas: (state.aktivitas || []).slice(0, 200),
     notifications: (state.notifications || []).slice(0, 200),
     backupInfo: { ...INITIAL_STATE.backupInfo, ...(state.backupInfo || {}) },
-    integrations: { ...INITIAL_STATE.integrations, ...(state.integrations || {}) },
+    integrations: {
+      ...INITIAL_STATE.integrations,
+      ...(state.integrations || {}),
+      kopSurat: {
+        ...DEFAULT_KOP_SURAT,
+        ...(state.integrations?.kopSurat || {}),
+      },
+    },
     theme: { ...INITIAL_STATE.theme, ...(state.theme || {}) },
     vaultEncrypted: Boolean(state.vaultEncrypted ?? true),
     encryptionKeyHint: String(state.encryptionKeyHint || INITIAL_STATE.encryptionKeyHint).slice(
@@ -273,7 +284,14 @@ export const hydrateStateFromCloudPayload = (
     aktivitas: safeRemote.aktivitas || [],
     notifications: safeRemote.notifications || [],
     theme: { ...INITIAL_STATE.theme, ...(safeRemote.theme || {}) },
-    integrations: { ...INITIAL_STATE.integrations, ...(safeRemote.integrations || {}) },
+    integrations: {
+      ...INITIAL_STATE.integrations,
+      ...(safeRemote.integrations || {}),
+      kopSurat: {
+        ...DEFAULT_KOP_SURAT,
+        ...(safeRemote.integrations?.kopSurat || {}),
+      },
+    },
     backupInfo: { ...INITIAL_STATE.backupInfo, ...(safeRemote.backupInfo || {}) },
   };
 };
@@ -324,7 +342,7 @@ export const registerAccountInCloud = async (
     avatar:
       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     nim: '',
-    division: 'SENTRA UIB',
+    division: 'SIAKSI',
     phone: '',
     lastActive: 'Aktif Sekarang',
   };
@@ -481,7 +499,10 @@ export const loginAccountFromCloud = async (
       remoteUser?.avatar ||
       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     nim: remoteUser?.nim || '',
-    division: remoteUser?.division || 'SENTRA UIB',
+    division:
+      remoteUser?.division && remoteUser.division !== 'SENTRA UIB'
+        ? remoteUser.division
+        : 'SIAKSI',
     phone: remoteUser?.phone || '',
     lastActive: 'Aktif Sekarang',
   };

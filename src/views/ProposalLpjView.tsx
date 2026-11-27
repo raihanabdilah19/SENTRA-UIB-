@@ -18,30 +18,46 @@ import { useApp } from '../context/AppContext';
 import { formatRupiah } from '../services/storage';
 import { ProposalLpjItem } from '../types';
 
-export const ProposalLpjView: React.FC = () => {
-  const { state, setActiveModal, updateProposalStatus, deleteProposalLpj, showToast } = useApp();
+interface ProposalLpjViewProps {
+  forcedType?: 'Proposal' | 'LPJ';
+}
+
+export const ProposalLpjView: React.FC<ProposalLpjViewProps> = ({ forcedType }) => {
+  const { state, setActiveModal, setCurrentTab, updateProposalStatus, deleteProposalLpj, showToast } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedType, setSelectedType] = useState('Semua');
+  const [selectedType, setSelectedType] = useState<'Semua' | 'Proposal' | 'LPJ'>(forcedType ?? 'Semua');
   const [previewItem, setPreviewItem] = useState<ProposalLpjItem | null>(null);
   const [itemToDelete, setItemToDelete] = useState<ProposalLpjItem | null>(null);
 
-  const filteredItems = state.proposalLpj.filter((item) => {
+  const activeFilterType: 'Semua' | 'Proposal' | 'LPJ' = forcedType ?? selectedType;
+
+  const scopedItems =
+    activeFilterType === 'Semua'
+      ? state.proposalLpj
+      : state.proposalLpj.filter((item) => item.jenis === activeFilterType);
+
+  const filteredItems = scopedItems.filter((item) => {
     const q = searchTerm.toLowerCase();
-    const matchSearch =
+    return (
       item.judul.toLowerCase().includes(q) ||
       item.penanggungJawab.toLowerCase().includes(q) ||
       (item.tanggalDiajukan || '').includes(q) ||
       (item.catatan || '').toLowerCase().includes(q) ||
-      (item.fileName || '').toLowerCase().includes(q);
-    const matchType = selectedType === 'Semua' || item.jenis === selectedType;
-    return matchSearch && matchType;
+      (item.fileName || '').toLowerCase().includes(q)
+    );
   });
 
-  const totalAnggaran = state.proposalLpj.reduce((acc, curr) => acc + curr.anggaranDiajukan, 0);
-  const disetujuiAnggaran = state.proposalLpj
+  const totalProposalCount = state.proposalLpj.filter((p) => p.jenis === 'Proposal').length;
+  const totalLpjCount = state.proposalLpj.filter((p) => p.jenis === 'LPJ').length;
+
+  const totalAnggaran = scopedItems.reduce((acc, curr) => acc + curr.anggaranDiajukan, 0);
+  const disetujuiAnggaran = scopedItems
     .filter((p) => p.status === 'Disetujui Ketua' || p.status === 'Selesai')
     .reduce((acc, curr) => acc + curr.anggaranDisetujui, 0);
+
+  const isLpjView = activeFilterType === 'LPJ';
+  const isProposalView = activeFilterType === 'Proposal';
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -73,7 +89,7 @@ export const ProposalLpjView: React.FC = () => {
     } else {
       const content =
         item.textContent ||
-        `===============================================================\nDOKUMEN RESMI ${item.jenis.toUpperCase()} KEGIATAN\n===============================================================\n\nNama Kegiatan     : ${item.judul}\nJenis Dokumen     : ${item.jenis}\nTanggal Pengajuan : ${item.tanggalDiajukan}\nAnggaran Diajukan : ${formatRupiah(item.anggaranDiajukan)}\nPenanggung Jawab  : ${item.penanggungJawab}\nStatus            : ${item.status}\n\nCatatan:\n${item.catatan || '-'}\n\nDokumen resmi yang tersimpan di sistem SENTRA UIB.`;
+        `===============================================================\nDOKUMEN RESMI ${item.jenis.toUpperCase()} KEGIATAN\n===============================================================\n\nNama Kegiatan     : ${item.judul}\nJenis Dokumen     : ${item.jenis}\nTanggal Pengajuan : ${item.tanggalDiajukan}\nAnggaran Diajukan : ${formatRupiah(item.anggaranDiajukan)}\nPenanggung Jawab  : ${item.penanggungJawab}\nStatus            : ${item.status}\n\nCatatan:\n${item.catatan || '-'}\n\nDokumen resmi yang tersimpan di sistem SIAKSI.`;
       const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -171,7 +187,7 @@ RINCIAN & CATATAN:
 ${item.catatan || 'Dokumen pengajuan program kerja dan pertanggungjawaban kegiatan organisasi mahasiswa.'}
 
 Catatan Administrasi:
-- Berkas telah tercatat secara resmi dalam sistem SENTRA UIB.
+- Berkas telah tercatat secara resmi dalam sistem SIAKSI.
 - Rincian anggaran dan lampiran kegiatan telah terverifikasi.
 - Berkas sah dan dapat diunduh kapan saja menggunakan tombol "Unduh".
 ===============================================================`;
@@ -198,36 +214,74 @@ Catatan Administrasi:
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-purple-600/10 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center border border-purple-200 dark:border-purple-800 shrink-0">
-              <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-purple-600" />
+            <div
+              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center border shrink-0 ${
+                isLpjView
+                  ? 'bg-blue-600/10 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800'
+                  : 'bg-purple-600/10 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800'
+              }`}
+            >
+              {isLpjView ? (
+                <FileCheck className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
+              ) : (
+                <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-purple-600" />
+              )}
             </div>
             <h2 className="text-base sm:text-lg md:text-xl font-bold text-slate-900 dark:text-white leading-tight">
-              Monitoring Proposal Kegiatan & LPJ
+              {isProposalView
+                ? 'Monitoring Proposal Kegiatan'
+                : isLpjView
+                ? 'Monitoring LPJ Kegiatan'
+                : 'Monitoring Proposal Kegiatan & LPJ'}
             </h2>
-            <span className="text-[10.5px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200/60 dark:border-purple-800">
-              {state.proposalLpj.length} Berkas
+            <span
+              className={`text-[10.5px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                isLpjView
+                  ? 'bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200/60 dark:border-blue-800'
+                  : 'bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border-purple-200/60 dark:border-purple-800'
+              }`}
+            >
+              {scopedItems.length} Berkas
             </span>
           </div>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-            Total Anggaran Diajukan: <strong className="text-slate-800 dark:text-slate-200">{formatRupiah(totalAnggaran)}</strong> • Disetujui: <strong className="text-emerald-600">{formatRupiah(disetujuiAnggaran)}</strong>
+            Total Anggaran {isLpjView ? 'LPJ' : isProposalView ? 'Proposal' : 'Diajukan'}:{' '}
+            <strong className="text-slate-800 dark:text-slate-200">{formatRupiah(totalAnggaran)}</strong> • Disetujui:{' '}
+            <strong className="text-emerald-600">{formatRupiah(disetujuiAnggaran)}</strong>
           </p>
         </div>
 
-        <button
-          onClick={() => setActiveModal('input-proposal')}
-          className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-md shadow-purple-600/30 transition-all cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" /> Ajukan Proposal / LPJ
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={() => setActiveModal('input-proposal')}
+            className="px-3.5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-purple-600/25 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Input Proposal</span>
+          </button>
+          <button
+            onClick={() => setActiveModal('input-lpj')}
+            className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-blue-600/25 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Input LPJ</span>
+          </button>
+        </div>
       </div>
 
-      {/* Search & Tabs */}
+      {/* Search & Switch Tabs */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
           <input
             type="text"
-            placeholder=""
+            placeholder={
+              isProposalView
+                ? 'Cari judul proposal, PIC, atau berkas...'
+                : isLpjView
+                ? 'Cari judul LPJ, PIC, atau berkas...'
+                : 'Cari judul proposal / LPJ, PIC, atau berkas...'
+            }
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-purple-500 font-medium"
@@ -235,44 +289,99 @@ Catatan Administrasi:
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          {['Semua', 'Proposal', 'LPJ'].map((tp) => (
-            <button
-              key={tp}
-              onClick={() => setSelectedType(tp)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                selectedType === tp
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
-              }`}
-            >
-              {tp}
-            </button>
-          ))}
+          {forcedType ? (
+            <>
+              <button
+                onClick={() => setCurrentTab('proposal')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  forcedType === 'Proposal'
+                    ? 'bg-purple-600 text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Proposal ({totalProposalCount})</span>
+              </button>
+              <button
+                onClick={() => setCurrentTab('lpj')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  forcedType === 'LPJ'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                }`}
+              >
+                <FileCheck className="w-3.5 h-3.5" />
+                <span>LPJ ({totalLpjCount})</span>
+              </button>
+            </>
+          ) : (
+            (['Semua', 'Proposal', 'LPJ'] as const).map((tp) => (
+              <button
+                key={tp}
+                onClick={() => setSelectedType(tp)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  selectedType === tp
+                    ? 'bg-purple-600 text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                }`}
+              >
+                {tp}
+              </button>
+            ))
+          )}
         </div>
       </div>
 
-      {/* Proposal Cards List */}
+      {/* Proposal / LPJ Cards List */}
       <div className="space-y-4">
         {filteredItems.length === 0 ? (
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-12 text-center border border-slate-200/90 dark:border-slate-800 shadow-xs">
-            <div className="w-12 h-12 rounded-2xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 flex items-center justify-center mb-3 mx-auto border border-purple-100 dark:border-purple-800">
-              <FileCheck className="w-6 h-6 text-purple-600" />
+            <div
+              className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 mx-auto border ${
+                isLpjView
+                  ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 border-blue-100 dark:border-blue-800'
+                  : 'bg-purple-50 dark:bg-purple-950/40 text-purple-600 border-purple-100 dark:border-purple-800'
+              }`}
+            >
+              {isLpjView ? <FileCheck className="w-6 h-6 text-blue-600" /> : <FileText className="w-6 h-6 text-purple-600" />}
             </div>
             <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-              {state.proposalLpj.length === 0 ? 'Belum Ada Proposal atau LPJ' : 'Tidak Ada Dokumen yang Sesuai'}
+              {scopedItems.length === 0
+                ? isProposalView
+                  ? 'Belum Ada Proposal Kegiatan'
+                  : isLpjView
+                  ? 'Belum Ada LPJ Kegiatan'
+                  : 'Belum Ada Proposal atau LPJ'
+                : 'Tidak Ada Dokumen yang Sesuai'}
             </h4>
             <p className="text-xs text-slate-400 mt-1 mb-4 max-w-sm mx-auto">
-              {state.proposalLpj.length === 0
-                ? 'Mulai ajukan proposal kegiatan baru atau unggah LPJ beserta filenya agar dapat dilihat dan diunduh.'
-                : 'Tidak ada proposal atau LPJ yang cocok dengan pencarian Anda.'}
+              {scopedItems.length === 0
+                ? isProposalView
+                  ? 'Klik tombol di bawah untuk mengunggah dan mengajukan proposal kegiatan pertama.'
+                  : isLpjView
+                  ? 'Klik tombol di bawah untuk mengunggah Laporan Pertanggungjawaban (LPJ) pertama.'
+                  : 'Mulai ajukan proposal kegiatan baru atau unggah LPJ beserta filenya agar dapat dilihat dan diunduh.'
+                : 'Tidak ada dokumen yang cocok dengan pencarian Anda.'}
             </p>
-            {state.proposalLpj.length === 0 && (
-              <button
-                onClick={() => setActiveModal('input-proposal')}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-md shadow-purple-600/30 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> Ajukan Proposal / LPJ Pertama
-              </button>
+            {scopedItems.length === 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {!isLpjView && (
+                  <button
+                    onClick={() => setActiveModal('input-proposal')}
+                    className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-md shadow-purple-600/30 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" /> Ajukan Proposal Pertama
+                  </button>
+                )}
+                {!isProposalView && (
+                  <button
+                    onClick={() => setActiveModal('input-lpj')}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-md shadow-blue-600/30 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" /> Input LPJ Pertama
+                  </button>
+                )}
+              </div>
             )}
           </div>
         ) : (

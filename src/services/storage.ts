@@ -13,6 +13,7 @@ import {
   CloudBackupInfo,
   ThirdPartyIntegrationConfig,
   ThemeSettings,
+  KopSuratConfig,
 } from '../types';
 import * as XLSX from 'xlsx';
 
@@ -86,7 +87,7 @@ export const EMPTY_USER: User = {
   role: 'superadmin',
   avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
   nim: '',
-  division: 'SENTRA UIB',
+  division: 'SIAKSI',
   phone: '',
   lastActive: '',
 };
@@ -99,7 +100,7 @@ export const DEFAULT_USER: User = {
   role: 'superadmin',
   avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
   nim: '',
-  division: 'SENTRA UIB',
+  division: 'SIAKSI',
   phone: '',
   lastActive: 'Aktif Sekarang',
 };
@@ -115,6 +116,18 @@ export const INITIAL_AGENDA: AgendaItem[] = [];
 export const INITIAL_AKTIVITAS: AktivitasLogItem[] = [];
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 export const INITIAL_BUKU_AGENDA: BukuAgendaSuratRow[] = [];
+
+export const DEFAULT_KOP_SURAT: KopSuratConfig = {
+  mode: 'text',
+  instansi: 'UNIVERSITAS ISLAM BOGOR',
+  namaSistem: 'SIAKSI - SISTEM INFORMASI ADMINISTRASI DAN KESEKRETARIATAN ORMAWA UIB',
+  subJudul: '"Tertib Administrasi, Progresif Berorganisasi"',
+  logoUrl: '/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg',
+  rightLogoUrl: '/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg',
+  showRightLogo: true,
+  kopImageUrl: '',
+  kotaTandaTangan: 'Bogor',
+};
 
 export const INITIAL_STATE: AppStateData = {
   users: [],
@@ -149,6 +162,7 @@ export const INITIAL_STATE: AppStateData = {
     webhookUrl: '',
     emailSmtpEnabled: true,
     notificationEmail: 'admin@ummulquro.ac.id',
+    kopSurat: DEFAULT_KOP_SURAT,
   },
   theme: {
     mode: 'light',
@@ -180,7 +194,7 @@ const sanitizeMigratedUser = (u: User): User => ({
   name: u.name.trim().replace(/\s+/g, ' '),
   password: u.password ?? '',
   role: u.role || 'superadmin',
-  division: 'SENTRA UIB',
+  division: 'SIAKSI',
 });
 
 const runLegacyMigrationIfNeeded = (existing: User[]): User[] => {
@@ -369,7 +383,14 @@ export const loadAccountAppData = (user: User, allUsers?: User[]): AppStateData 
       aktivitas: parsed.aktivitas || [],
       notifications: parsed.notifications || [],
       theme: { ...INITIAL_STATE.theme, ...(parsed.theme || {}) },
-      integrations: { ...INITIAL_STATE.integrations, ...(parsed.integrations || {}) },
+      integrations: {
+        ...INITIAL_STATE.integrations,
+        ...(parsed.integrations || {}),
+        kopSurat: {
+          ...DEFAULT_KOP_SURAT,
+          ...(parsed.integrations?.kopSurat || {}),
+        },
+      },
       backupInfo: { ...INITIAL_STATE.backupInfo, ...(parsed.backupInfo || {}) },
     };
   } catch {
@@ -444,7 +465,7 @@ export const resetAppData = (): AppStateData => {
 // Export full database to encrypted JSON blob
 export const exportBackupJSON = (data: AppStateData): string => {
   const payload = {
-    app: 'SENTRA UIB',
+    app: 'SIAKSI',
     version: '1.0.0',
     exportDate: new Date().toISOString(),
     checksum: 'SHA256:' + Math.random().toString(36).substring(2, 15),
@@ -526,16 +547,18 @@ export const exportBukuAgendaToCSV = (
 };
 
 // Export Surat Masuk directly to Spreadsheet with neat A4 format:
-// Kop: Universitas Islam Bogor - SENTRA UIB
+// Kop: Universitas Islam Bogor - SIAKSI
 // Columns: No, Tanggal Masuk, No Surat, Perihal Isi Surat, Tanggal Acara, Pengirim Surat, Keterangan
 export const exportSuratMasukToExcel = (
   items: SuratMasukItem[],
-  fileName: string = `Buku_Agenda_Surat_Masuk_A4_${new Date().toISOString().split('T')[0]}.xlsx`
+  fileName: string = `Buku_Agenda_Surat_Masuk_A4_${new Date().toISOString().split('T')[0]}.xlsx`,
+  kopSurat?: KopSuratConfig
 ): void => {
+  const kop = { ...DEFAULT_KOP_SURAT, ...(kopSurat || {}) };
   const aoa: (string | number)[][] = [
-    ['UNIVERSITAS ISLAM BOGOR - SENTRA UIB'],
+    [`${kop.instansi} - ${kop.namaSistem}`],
     ['BUKU AGENDA SURAT MASUK (FORMAT A4)'],
-    [`Tertib Administrasi, Progresif Berorganisasi | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
+    [`${kop.subJudul} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
     ['No', 'Tanggal Masuk', 'No. Surat', 'Perihal Isi Surat', 'Tanggal Acara', 'Pengirim Surat', 'Keterangan'],
   ];
@@ -594,8 +617,10 @@ export const exportSuratMasukToExcel = (
 // No, Tanggal, Keterangan / Uraian, Kategori Pos, Pemasukan (Rp), Pengeluaran (Rp), Saldo Akhir (Rp), Penanggung Jawab
 export const exportKeuanganToExcel = (
   transactions: TransaksiKeuanganItem[],
-  fileName: string = `Laporan_Keuangan_Kas_A4_${new Date().toISOString().split('T')[0]}.xlsx`
+  fileName: string = `Laporan_Keuangan_Kas_A4_${new Date().toISOString().split('T')[0]}.xlsx`,
+  kopSurat?: KopSuratConfig
 ): void => {
+  const kop = { ...DEFAULT_KOP_SURAT, ...(kopSurat || {}) };
   const totalPemasukan = transactions
     .filter((t) => t.jenis === 'Pemasukan')
     .reduce((acc, curr) => acc + curr.nominal, 0);
@@ -607,11 +632,11 @@ export const exportKeuanganToExcel = (
   const saldoAkhir = transactions.length > 0 ? transactions[0].saldoSetelah : 0;
 
   const aoa: (string | number)[][] = [
-    ['UNIVERSITAS ISLAM BOGOR - SENTRA UIB'],
+    [`${kop.instansi} - ${kop.namaSistem}`],
     ['BUKU KAS KEUANGAN ORGANISASI (FORMAT A4)'],
     [`Pemasukan, Pengeluaran & Saldo Akhir | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
-    ['No', 'Tanggal', 'Keterangan / Uraian Transaksi', 'Kategori Pos', 'Pemasukan (Rp)', 'Pengeluaran (Rp)', 'Saldo Akhir (Rp)', 'Penanggung Jawab'],
+    ['No', 'Tanggal', 'Sumber Dana', 'Alokasi', 'Pemasukan (Rp)', 'Pengeluaran (Rp)', 'Saldo Akhir (Rp)', 'Penanggung Jawab'],
   ];
 
   transactions.forEach((t, i) => {
@@ -683,8 +708,8 @@ export const exportKeuanganToCSV = (
   const excelRows = transactions.map((t, i) => ({
     'No': i + 1,
     'Tanggal': t.tanggal,
-    'Uraian Transaksi': t.keterangan,
-    'Kategori': t.kategori,
+    'Sumber Dana': t.keterangan,
+    'Alokasi': t.kategori,
     'Pemasukan (Rp)': t.jenis === 'Pemasukan' ? t.nominal : 0,
     'Pengeluaran (Rp)': t.jenis === 'Pengeluaran' ? t.nominal : 0,
     'Saldo Akhir (Rp)': t.saldoSetelah,
@@ -732,16 +757,18 @@ export const exportSuratMasukToCSV = (
 };
 
 // Export Surat Keluar directly to Spreadsheet with neat A4 format:
-// Kop: Universitas Islam Bogor - SENTRA UIB
+// Kop: Universitas Islam Bogor - SIAKSI
 // Columns: No, Tanggal Surat, No Surat, Dikirim Kepada (Tujuan), Perihal Isi Surat, Keterangan
 export const exportSuratKeluarToExcel = (
   items: SuratKeluarItem[],
-  fileName: string = `Buku_Agenda_Surat_Keluar_A4_${new Date().toISOString().split('T')[0]}.xlsx`
+  fileName: string = `Buku_Agenda_Surat_Keluar_A4_${new Date().toISOString().split('T')[0]}.xlsx`,
+  kopSurat?: KopSuratConfig
 ): void => {
+  const kop = { ...DEFAULT_KOP_SURAT, ...(kopSurat || {}) };
   const aoa: (string | number)[][] = [
-    ['UNIVERSITAS ISLAM BOGOR - SENTRA UIB'],
+    [`${kop.instansi} - ${kop.namaSistem}`],
     ['BUKU AGENDA SURAT KELUAR (FORMAT A4)'],
-    [`Tertib Administrasi, Progresif Berorganisasi | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
+    [`${kop.subJudul} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
     ['No', 'Tanggal Surat', 'No. Surat', 'Dikirim Kepada', 'Perihal Isi Surat', 'Keterangan'],
   ];
@@ -753,7 +780,7 @@ export const exportSuratKeluarToExcel = (
       s.nomorSurat,
       s.tujuan,
       s.perihal,
-      s.keterangan || (s.penandatangan ? `TTD: ${s.penandatangan} (${s.status})` : s.status),
+      s.keterangan || (s.penandatangan ? `TTD: ${s.penandatangan}` : '-'),
     ]);
   });
 
@@ -805,7 +832,7 @@ export const exportSuratKeluarToCSV = (
     'No Surat': s.nomorSurat,
     'Tujuan': s.tujuan,
     'Perihal Isi Surat': s.perihal,
-    'Keterangan': s.keterangan || (s.penandatangan ? `TTD: ${s.penandatangan} (${s.status})` : s.status),
+    'Keterangan': s.keterangan || (s.penandatangan ? `TTD: ${s.penandatangan}` : '-'),
   }));
 
   const worksheet = XLSX.utils.json_to_sheet(excelRows);

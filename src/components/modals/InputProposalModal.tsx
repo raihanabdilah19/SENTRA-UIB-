@@ -1,5 +1,5 @@
-import React, { useState, useRef } from 'react';
-import { X, FileText, Upload, CheckCircle2 } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { X, FileText, FileCheck, Upload, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const InputProposalModal: React.FC = () => {
@@ -22,7 +22,17 @@ export const InputProposalModal: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  if (activeModal !== 'input-proposal') return null;
+  useEffect(() => {
+    if (activeModal === 'input-lpj') {
+      setJenis('LPJ');
+    } else if (activeModal === 'input-proposal') {
+      setJenis('Proposal');
+    }
+  }, [activeModal]);
+
+  if (activeModal !== 'input-proposal' && activeModal !== 'input-lpj') return null;
+
+  const isLpj = jenis === 'LPJ';
 
   const processFile = (file: File) => {
     setFileName(file.name);
@@ -108,7 +118,7 @@ ${catatan.trim() || `Dokumen resmi ${jenis} untuk program kerja "${judul.trim()}
 
 Catatan Administrasi:
 - Seluruh rincian anggaran terlampir dalam proposal/LPJ ini.
-- Berkas telah tercatat secara digital dalam sistem SENTRA UIB.
+- Berkas telah tercatat secara digital dalam sistem SIAKSI.
 - Berkas sah dan dapat diunduh langsung untuk keperluan arsip/cetak.
 ===============================================================`;
 
@@ -155,12 +165,24 @@ Catatan Administrasi:
         {/* Modal Header */}
         <div className="px-6 py-5 bg-[#0a1738] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-600/40 border border-purple-400/30 flex items-center justify-center text-purple-200">
-              <FileText className="w-5 h-5 text-white" />
+            <div
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center ${
+                isLpj
+                  ? 'bg-blue-600/40 border-blue-400/30 text-blue-200'
+                  : 'bg-purple-600/40 border-purple-400/30 text-purple-200'
+              }`}
+            >
+              {isLpj ? <FileCheck className="w-5 h-5 text-white" /> : <FileText className="w-5 h-5 text-white" />}
             </div>
             <div>
-              <h3 className="font-bold text-base leading-tight">Input Proposal & LPJ</h3>
-              <p className="text-xs text-blue-200/80">Pengajuan rencana kegiatan dan pertanggungjawaban dana</p>
+              <h3 className="font-bold text-base leading-tight">
+                {isLpj ? 'Input Laporan Pertanggungjawaban (LPJ)' : 'Input Proposal Kegiatan'}
+              </h3>
+              <p className="text-xs text-blue-200/80">
+                {isLpj
+                  ? 'Pelaporan realisasi kegiatan & pertanggungjawaban anggaran'
+                  : 'Pengajuan rencana kegiatan & estimasi anggaran'}
+              </p>
             </div>
           </div>
           <button
@@ -326,7 +348,11 @@ Catatan Administrasi:
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold flex items-center gap-2 shadow-md shadow-purple-600/30 transition-all cursor-pointer active:scale-98"
+              className={`px-5 py-2.5 rounded-xl text-white font-semibold flex items-center gap-2 shadow-md transition-all cursor-pointer active:scale-98 ${
+                isLpj
+                  ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/30'
+                  : 'bg-purple-600 hover:bg-purple-700 shadow-purple-600/30'
+              }`}
             >
               <Upload className="w-4 h-4" />
               <span>Unggah & Ajukan {jenis}</span>

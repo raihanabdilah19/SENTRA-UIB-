@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { X, Printer, Download, FileSpreadsheet, Loader2, FileDown } from 'lucide-react';
+import { X, Printer, Download, FileSpreadsheet, Loader2, FileDown, Image as ImageIcon } from 'lucide-react';
 import { TransaksiKeuanganItem } from '../../types';
 import { exportKeuanganToExcel, formatRupiah } from '../../services/storage';
 import { exportElementToPdfA4 } from '../../services/pdfExport';
 import { useApp } from '../../context/AppContext';
+import { KopSuratHeader } from '../KopSuratHeader';
+import { KopSuratEditor } from '../KopSuratEditor';
 
 interface PrintA4KeuanganModalProps {
   isOpen: boolean;
@@ -16,9 +18,10 @@ export const PrintA4KeuanganModal: React.FC<PrintA4KeuanganModalProps> = ({
   onClose,
   transactions,
 }) => {
-  const { showToast } = useApp();
+  const { showToast, kopSurat } = useApp();
   const printAreaRef = useRef<HTMLDivElement>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [showKopEditor, setShowKopEditor] = useState(false);
 
   if (!isOpen) return null;
 
@@ -47,7 +50,7 @@ export const PrintA4KeuanganModal: React.FC<PrintA4KeuanganModalProps> = ({
 
   const handleDownloadExcel = () => {
     const filename = `Laporan_Keuangan_Kas_A4_${new Date().toISOString().split('T')[0]}.xlsx`;
-    exportKeuanganToExcel(transactions, filename);
+    exportKeuanganToExcel(transactions, filename, kopSurat);
     showToast('Excel Berhasil Diunduh', `Spreadsheet ${filename} berhasil diunduh dalam format A4.`, 'success');
   };
 
@@ -86,6 +89,19 @@ export const PrintA4KeuanganModal: React.FC<PrintA4KeuanganModalProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowKopEditor((v) => !v)}
+              className={`px-3.5 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer ${
+                showKopEditor
+                  ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                  : 'bg-white/10 hover:bg-white/20 text-white border border-white/20'
+              }`}
+              title="Edit atau upload gambar kop surat & logo baru"
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>{showKopEditor ? 'Tutup Editor Kop' : 'Edit / Upload Kop'}</span>
+            </button>
             <button
               onClick={handleDownloadExcel}
               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
@@ -131,7 +147,13 @@ export const PrintA4KeuanganModal: React.FC<PrintA4KeuanganModalProps> = ({
         </div>
 
         {/* Scrollable Document Container */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100 dark:bg-slate-950 flex justify-center">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100 dark:bg-slate-950 flex flex-col items-center gap-4">
+          {showKopEditor && (
+            <div className="print:hidden w-full max-w-4xl">
+              <KopSuratEditor compact onClose={() => setShowKopEditor(false)} />
+            </div>
+          )}
+
           {/* Printable A4 Paper Preview */}
           <div
             id="printable-a4-area"
@@ -139,33 +161,8 @@ export const PrintA4KeuanganModal: React.FC<PrintA4KeuanganModalProps> = ({
             className="w-full max-w-4xl bg-white text-slate-900 p-8 sm:p-10 shadow-lg border border-slate-300 rounded-sm font-sans text-xs print:p-0 print:shadow-none print:border-none print:w-full print:max-w-none"
             style={{ minHeight: '210mm' }}
           >
-            {/* Kop Resmi Universitas Islam Bogor */}
-            <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4 mb-4">
-              <div className="flex items-center gap-4">
-                <img
-                  src="/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg"
-                  alt="Logo UIB"
-                  className="w-16 h-16 object-contain shrink-0"
-                />
-                <div>
-                  <h1 className="text-base font-extrabold uppercase tracking-wide text-slate-900">
-                    UNIVERSITAS ISLAM BOGOR
-                  </h1>
-                  <h2 className="text-sm font-bold text-slate-800">
-                    SENTRA UIB - SISTEM ELEKTRONIK ADMINISTRASI ORGANISASI
-                  </h2>
-                  <p className="text-[11px] text-slate-600 italic">
-                    "Tertib Administrasi, Progresif Berorganisasi"
-                  </p>
-                </div>
-              </div>
-              <div className="text-right hidden sm:block">
-                <span className="inline-block px-2.5 py-1 text-[10px] font-bold rounded-md bg-slate-100 border border-slate-300 text-slate-800 uppercase">
-                  Format Standar A4
-                </span>
-                <p className="text-[10px] text-slate-500 mt-1">Dicetak: {printDate}</p>
-              </div>
-            </div>
+            {/* Kop Resmi Surat / Keuangan */}
+            <KopSuratHeader printDate={printDate} />
 
             {/* Document Title */}
             <div className="text-center my-4">
@@ -209,10 +206,10 @@ export const PrintA4KeuanganModal: React.FC<PrintA4KeuanganModalProps> = ({
                       Tanggal
                     </th>
                     <th className="py-2 px-3 border-r border-slate-900 text-left">
-                      Uraian / Keterangan Transaksi
+                      Sumber Dana
                     </th>
                     <th className="py-2 px-2.5 border-r border-slate-900 text-left w-24">
-                      Kategori
+                      Alokasi
                     </th>
                     <th className="py-2 px-2.5 border-r border-slate-900 text-right w-28 text-emerald-800">
                       Pemasukan (Rp)
@@ -295,15 +292,15 @@ export const PrintA4KeuanganModal: React.FC<PrintA4KeuanganModalProps> = ({
             <div className="mt-8 pt-4 flex justify-between items-start text-[11px] text-slate-900 page-break-inside-avoid">
               <div className="text-center w-48">
                 <p>Mengetahui,</p>
-                <p className="font-bold">Ketua Umum</p>
+                <p className="font-bold">Ketua</p>
                 <div className="h-16" />
                 <p className="font-bold underline uppercase">( ........................................ )</p>
                 <p className="text-[10px] text-slate-500">NIM. .............................</p>
               </div>
 
               <div className="text-center w-52">
-                <p>Bogor, {printDate}</p>
-                <p className="font-bold">Bendahara Umum</p>
+                <p>{kopSurat.kotaTandaTangan || 'Bogor'}, {printDate}</p>
+                <p className="font-bold">Bendahara</p>
                 <div className="h-16" />
                 <p className="font-bold underline uppercase">( ........................................ )</p>
                 <p className="text-[10px] text-slate-500">NIM. .............................</p>

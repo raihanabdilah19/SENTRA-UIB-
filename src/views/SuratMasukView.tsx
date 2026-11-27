@@ -19,6 +19,7 @@ import { PrintA4SuratMasukModal } from '../components/modals/PrintA4SuratMasukMo
 export const SuratMasukView: React.FC = () => {
   const {
     state,
+    kopSurat,
     setActiveModal,
     updateSuratMasuk,
     deleteSuratMasuk,
@@ -49,7 +50,7 @@ export const SuratMasukView: React.FC = () => {
       return;
     }
     const filename = `Surat_Masuk_${new Date().toISOString().split('T')[0]}.xlsx`;
-    exportSuratMasukToExcel(state.suratMasuk, filename);
+    exportSuratMasukToExcel(state.suratMasuk, filename, kopSurat);
     showToast('Download Berhasil', `Spreadsheet ${filename} berhasil diunduh (7 kolom format).`, 'success');
   };
 

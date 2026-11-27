@@ -61,6 +61,10 @@ export const Header: React.FC = () => {
         return 'Surat Menyurat Organisasi';
       case 'arsip':
         return 'Arsip Organisasi';
+      case 'proposal':
+        return 'Proposal Kegiatan';
+      case 'lpj':
+        return 'Laporan Pertanggungjawaban (LPJ)';
       case 'proposal-lpj':
         return 'Proposal & Laporan Pertanggungjawaban';
       case 'keuangan':

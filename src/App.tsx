@@ -55,6 +55,10 @@ const MainLayout: React.FC = () => {
         return <SuratMenyuratView />;
       case 'arsip':
         return <ArsipDokumenView />;
+      case 'proposal':
+        return <ProposalLpjView forcedType="Proposal" />;
+      case 'lpj':
+        return <ProposalLpjView forcedType="LPJ" />;
       case 'proposal-lpj':
         return <ProposalLpjView />;
       case 'keuangan':

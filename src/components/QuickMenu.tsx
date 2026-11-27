@@ -5,6 +5,7 @@ import {
   Send,
   FolderUp,
   FileText,
+  FileCheck,
   Wallet,
   CalendarPlus,
 } from 'lucide-react';
@@ -34,9 +35,15 @@ export const QuickMenu: React.FC = () => {
     },
     {
       id: 'input-proposal',
-      title: 'Input\nProposal & LPJ',
+      title: 'Input\nProposal',
       icon: FileText,
       action: () => setActiveModal('input-proposal'),
+    },
+    {
+      id: 'input-lpj',
+      title: 'Input\nLPJ',
+      icon: FileCheck,
+      action: () => setActiveModal('input-lpj'),
     },
     {
       id: 'input-keuangan',
@@ -63,7 +70,7 @@ export const QuickMenu: React.FC = () => {
       </div>
 
       {/* Responsive Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
         {actions.map((act) => {
           const Icon = act.icon;
           return (

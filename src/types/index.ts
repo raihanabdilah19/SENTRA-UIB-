@@ -174,6 +174,21 @@ export interface CloudBackupInfo {
   encrypted: boolean;
 }
 
+export interface KopSuratConfig {
+  mode: 'text' | 'image';
+  instansi: string;
+  namaSistem: string;
+  subJudul: string;
+  logoUrl: string;
+  rightLogoUrl?: string;
+  showRightLogo?: boolean;
+  kopImageUrl: string;
+  logoFileName?: string;
+  rightLogoFileName?: string;
+  kopImageName?: string;
+  kotaTandaTangan?: string;
+}
+
 export interface ThirdPartyIntegrationConfig {
   googleDriveEnabled: boolean;
   googleDriveFolderId: string;
@@ -186,6 +201,7 @@ export interface ThirdPartyIntegrationConfig {
   webhookUrl: string;
   emailSmtpEnabled: boolean;
   notificationEmail: string;
+  kopSurat?: KopSuratConfig;
 }
 
 export interface ThemeSettings {

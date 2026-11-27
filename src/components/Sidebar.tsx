@@ -5,6 +5,7 @@ import {
   Send,
   FolderArchive,
   FileText,
+  FileCheck,
   Wallet,
   CalendarDays,
   BarChart2,
@@ -27,12 +28,15 @@ export const Sidebar: React.FC = () => {
   const { currentTab, setCurrentTab, sidebarOpen, setSidebarOpen, state } = useApp();
 
   const totalSurat = state.suratMasuk.length + state.suratKeluar.length;
+  const totalProposal = state.proposalLpj.filter((p) => p.jenis === 'Proposal').length;
+  const totalLpj = state.proposalLpj.filter((p) => p.jenis === 'LPJ').length;
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: Home },
     { id: 'surat-menyurat', label: 'Surat Menyurat', icon: Mail, badgeCount: totalSurat },
     { id: 'arsip', label: 'Arsip Organisasi', icon: FolderArchive, badgeCount: state.dokumen.length },
-    { id: 'proposal-lpj', label: 'Proposal & LPJ', icon: FileText, badgeCount: state.proposalLpj.length },
+    { id: 'proposal', label: 'Proposal', icon: FileText, badgeCount: totalProposal },
+    { id: 'lpj', label: 'LPJ', icon: FileCheck, badgeCount: totalLpj },
     { id: 'keuangan', label: 'Keuangan', icon: Wallet },
     { id: 'rencana-agenda', label: 'Rencana Agenda', icon: CalendarDays, badgeCount: state.agenda.filter(a => a.status === 'Akan Datang').length },
     { id: 'kejadian-penting', label: 'Kejadian Penting', icon: AlertCircle, badgeCount: (state.kejadianPenting || []).length },
@@ -67,10 +71,10 @@ export const Sidebar: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1">
               <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate">
-                SENTRA <span className="text-amber-400">UIB</span>
+                SIAK<span className="text-amber-400">SI</span>
               </h1>
-              <p className="text-[9px] sm:text-[9.5px] text-blue-200/80 font-medium tracking-normal leading-tight line-clamp-2">
-                Sistem Elektronik Administrasi Organisasi
+              <p className="text-[8.5px] sm:text-[9px] text-blue-200/80 font-medium tracking-normal leading-tight line-clamp-2">
+                Sistem Informasi Administrasi dan Kesekretariatan Ormawa UIB
               </p>
             </div>
           </div>

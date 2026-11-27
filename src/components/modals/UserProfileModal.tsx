@@ -49,7 +49,7 @@ export const UserProfileModal: React.FC = () => {
           password: password.trim(),
           role: 'superadmin',
           nim: '',
-          division: 'SENTRA UIB',
+          division: 'SIAKSI',
           phone: '',
         });
         if (!res.ok) {

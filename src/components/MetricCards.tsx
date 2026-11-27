@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mail, Send, Folder, Wallet, ArrowUp, FileText, AlertCircle } from 'lucide-react';
+import { Mail, Send, Folder, Wallet, ArrowUp, FileText, FileCheck, AlertCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatRupiah } from '../services/storage';
 
@@ -9,7 +9,8 @@ export const MetricCards: React.FC = () => {
   const totalSuratMasuk = state.suratMasuk.length;
   const totalSuratKeluar = state.suratKeluar.length;
   const totalDokumen = state.dokumen.length;
-  const totalProposal = state.proposalLpj.length;
+  const totalProposal = state.proposalLpj.filter((p) => p.jenis === 'Proposal').length;
+  const totalLpj = state.proposalLpj.filter((p) => p.jenis === 'LPJ').length;
   const totalKejadianPenting = (state.kejadianPenting || []).length;
 
   // Calculate current cash balance from latest transaction or 0
@@ -56,17 +57,30 @@ export const MetricCards: React.FC = () => {
       bgGlow: 'hover:border-amber-300',
     },
     {
-      id: 'proposal-lpj',
-      title: 'Proposal & LPJ',
+      id: 'proposal',
+      title: 'Proposal',
       value: totalProposal.toString(),
-      trend: totalProposal > 0 ? `${totalProposal} pengajuan` : '0 pengajuan',
-      tab: 'proposal-lpj' as const,
+      trend: totalProposal > 0 ? `${totalProposal} proposal` : '0 proposal',
+      tab: 'proposal' as const,
       icon: (
         <div className="w-11 h-11 rounded-2xl bg-[#f3e8ff] text-[#9333ea] flex items-center justify-center shrink-0 shadow-xs">
           <FileText className="w-5 h-5" />
         </div>
       ),
       bgGlow: 'hover:border-purple-300',
+    },
+    {
+      id: 'lpj',
+      title: 'LPJ',
+      value: totalLpj.toString(),
+      trend: totalLpj > 0 ? `${totalLpj} berkas LPJ` : '0 berkas LPJ',
+      tab: 'lpj' as const,
+      icon: (
+        <div className="w-11 h-11 rounded-2xl bg-[#dbeafe] text-[#1d4ed8] flex items-center justify-center shrink-0 shadow-xs">
+          <FileCheck className="w-5 h-5" />
+        </div>
+      ),
+      bgGlow: 'hover:border-blue-300',
     },
     {
       id: 'kejadian-penting',
@@ -97,7 +111,7 @@ export const MetricCards: React.FC = () => {
   ];
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3.5 md:gap-4 mb-6">
+    <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2.5 sm:gap-3 mb-6">
       {cards.map((card) => (
         <div
           key={card.id}

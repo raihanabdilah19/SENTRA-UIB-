@@ -11,7 +11,6 @@ export const InputKeuanganModal: React.FC = () => {
   const [kategori, setKategori] = useState('');
   const [nominal, setNominal] = useState('');
   const [penanggungJawab, setPenanggungJawab] = useState('');
-  const [buktiName, setBuktiName] = useState('');
 
   if (activeModal !== 'input-keuangan') return null;
 
@@ -25,10 +24,10 @@ export const InputKeuanganModal: React.FC = () => {
       tanggal,
       keterangan: keterangan.trim(),
       jenis,
-      kategori: kategori.trim() || (jenis === 'Pemasukan' ? 'Pemasukan Kas' : 'Pengeluaran Kas'),
+      kategori: kategori.trim() || (jenis === 'Pemasukan' ? 'Alokasi Pemasukan' : 'Alokasi Pengeluaran'),
       nominal: amount,
       penanggungJawab: penanggungJawab.trim() || state.currentUser.name,
-      buktiName: buktiName.trim() || '',
+      buktiName: '',
       statusVerifikasi: 'Terverifikasi',
     });
 
@@ -37,7 +36,6 @@ export const InputKeuanganModal: React.FC = () => {
     setKategori('');
     setNominal('');
     setPenanggungJawab('');
-    setBuktiName('');
     setActiveModal(null);
   };
 
@@ -94,7 +92,7 @@ export const InputKeuanganModal: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Kategori Pos Anggaran
+                Alokasi
               </label>
               <input
                 type="text"
@@ -123,7 +121,7 @@ export const InputKeuanganModal: React.FC = () => {
 
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Keterangan Transaksi *
+              Sumber Dana *
             </label>
             <input
               type="text"
@@ -159,19 +157,6 @@ export const InputKeuanganModal: React.FC = () => {
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Nama Bukti Struk / Kwitansi (Opsional)
-            </label>
-            <input
-              type="text"
-              placeholder=""
-              value={buktiName}
-              onChange={(e) => setBuktiName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium"
-            />
           </div>
 
           {/* Action Buttons */}

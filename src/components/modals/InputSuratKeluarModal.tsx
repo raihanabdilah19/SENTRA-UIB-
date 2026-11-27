@@ -12,7 +12,6 @@ export const InputSuratKeluarModal: React.FC = () => {
   const [keterangan, setKeterangan] = useState('');
   const [kategori, setKategori] = useState<'Undangan' | 'Pemberitahuan' | 'Permohonan' | 'Rekomendasi' | 'Mandat' | 'Lainnya'>('Undangan');
   const [customKategori, setCustomKategori] = useState('');
-  const [status, setStatus] = useState<'Draft' | 'Menunggu TTD' | 'Terkirim'>('Terkirim');
 
   if (activeModal !== 'input-surat-keluar') return null;
 
@@ -30,7 +29,7 @@ export const InputSuratKeluarModal: React.FC = () => {
       tanggalSurat: tanggalKirim,
       keterangan: keterangan.trim() || '-',
       kategori: finalKategori,
-      status,
+      status: 'Draft',
       fileName: `Surat_Keluar_${nomorSurat.replace(/[\/\\]/g, '_')}.pdf`,
     });
 
@@ -138,33 +137,17 @@ export const InputSuratKeluarModal: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Tanggal Surat *
-              </label>
-              <input
-                type="date"
-                required
-                value={tanggalKirim}
-                onChange={(e) => setTanggalKirim(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Status Dokumen
-              </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium"
-              >
-                <option value="Terkirim">Terkirim</option>
-                <option value="Menunggu TTD">Menunggu TTD</option>
-                <option value="Draft">Draft Internal</option>
-              </select>
-            </div>
+          <div>
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Tanggal Surat *
+            </label>
+            <input
+              type="date"
+              required
+              value={tanggalKirim}
+              onChange={(e) => setTanggalKirim(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium"
+            />
           </div>
 
           <div>
