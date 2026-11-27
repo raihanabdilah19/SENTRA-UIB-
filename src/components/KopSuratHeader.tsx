@@ -35,6 +35,7 @@ export const KopSuratHeader: React.FC<KopSuratHeaderProps> = ({ printDate }) => 
   }
 
   const showRight = kopSurat.showRightLogo ?? true;
+  const resolvedLeftLogo = kopSurat.logoUrl?.trim() || DEFAULT_KOP_SURAT.logoUrl;
   const resolvedRightLogo = kopSurat.rightLogoUrl?.trim() || '';
   const baris1 = kopSurat.baris1 ?? DEFAULT_KOP_SURAT.baris1;
   const baris2 = kopSurat.baris2 ?? DEFAULT_KOP_SURAT.baris2;
@@ -48,7 +49,7 @@ export const KopSuratHeader: React.FC<KopSuratHeaderProps> = ({ printDate }) => 
       <div className="flex items-center justify-between gap-3 sm:gap-5">
         {/* Logo Sebelah Kiri */}
         <img
-          src={kopSurat.logoUrl || DEFAULT_KOP_SURAT.logoUrl}
+          src={resolvedLeftLogo}
           alt="Logo Kiri Organisasi"
           className="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0"
         />

@@ -117,7 +117,7 @@ export const INITIAL_AKTIVITAS: AktivitasLogItem[] = [];
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 export const INITIAL_BUKU_AGENDA: BukuAgendaSuratRow[] = [];
 
-const LEGACY_AUTO_RIGHT_LOGO_URL =
+const LEGACY_DEFAULT_LOGO_URL =
   '/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg';
 
 export const DEFAULT_KOP_SURAT: KopSuratConfig = {
@@ -131,7 +131,7 @@ export const DEFAULT_KOP_SURAT: KopSuratConfig = {
   instansi: 'HIMPUNAN MAHASISWA PROGRAM STUDI MANAJEMEN PENDIDIKAN ISLAM',
   namaSistem: 'FAKULTAS AGAMA ISLAM - UNIVERSITAS ISLAM BOGOR',
   subJudul: 'Jl. Moh Nur No 112 Leuwimekar Leuwiliang Bogor 16640 Jawa Barat',
-  logoUrl: '/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg',
+  logoUrl: LEGACY_DEFAULT_LOGO_URL,
   rightLogoUrl: '',
   showRightLogo: true,
   kopImageUrl: '',
@@ -139,9 +139,14 @@ export const DEFAULT_KOP_SURAT: KopSuratConfig = {
 };
 
 export const normalizeKopSurat = (raw?: Partial<KopSuratConfig>): KopSuratConfig => {
-  const merged: KopSuratConfig = {
+  const isLegacyRight =
+    !raw?.rightLogoFileName && raw?.rightLogoUrl === LEGACY_DEFAULT_LOGO_URL;
+
+  return {
     ...DEFAULT_KOP_SURAT,
     ...(raw || {}),
+    logoUrl: raw?.logoUrl?.trim() || DEFAULT_KOP_SURAT.logoUrl,
+    rightLogoUrl: isLegacyRight ? '' : raw?.rightLogoUrl?.trim() || '',
     baris1: raw?.baris1 ?? DEFAULT_KOP_SURAT.baris1,
     baris2: raw?.baris2 ?? DEFAULT_KOP_SURAT.baris2,
     baris3: raw?.baris3 ?? DEFAULT_KOP_SURAT.baris3,
@@ -149,12 +154,6 @@ export const normalizeKopSurat = (raw?: Partial<KopSuratConfig>): KopSuratConfig
     baris5: raw?.baris5 ?? DEFAULT_KOP_SURAT.baris5,
     baris6: raw?.baris6 ?? DEFAULT_KOP_SURAT.baris6,
   };
-
-  if (!raw?.rightLogoFileName && raw?.rightLogoUrl === LEGACY_AUTO_RIGHT_LOGO_URL) {
-    merged.rightLogoUrl = '';
-  }
-
-  return merged;
 };
 
 export const INITIAL_STATE: AppStateData = {
