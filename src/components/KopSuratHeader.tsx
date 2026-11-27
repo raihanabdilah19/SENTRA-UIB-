@@ -50,7 +50,7 @@ export const KopSuratHeader: React.FC<KopSuratHeaderProps> = ({ printDate }) => 
         <img
           src={kopSurat.logoUrl || DEFAULT_KOP_SURAT.logoUrl}
           alt="Logo Kiri Organisasi"
-          className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0"
+          className="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0"
         />
 
         {/* Teks Tengah Kop Surat (6 Baris / Paragraf) */}
@@ -92,10 +92,10 @@ export const KopSuratHeader: React.FC<KopSuratHeaderProps> = ({ printDate }) => 
           <img
             src={resolvedRightLogo}
             alt="Logo Kanan Organisasi"
-            className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0"
+            className="w-20 h-20 sm:w-24 sm:h-24 object-contain shrink-0"
           />
         ) : (
-          <div className="w-14 sm:w-16 shrink-0" aria-hidden="true" />
+          <div className="w-20 sm:w-24 shrink-0" aria-hidden="true" />
         )}
       </div>
 
