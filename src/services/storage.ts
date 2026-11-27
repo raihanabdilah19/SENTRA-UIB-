@@ -117,16 +117,44 @@ export const INITIAL_AKTIVITAS: AktivitasLogItem[] = [];
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 export const INITIAL_BUKU_AGENDA: BukuAgendaSuratRow[] = [];
 
+const LEGACY_AUTO_RIGHT_LOGO_URL =
+  '/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg';
+
 export const DEFAULT_KOP_SURAT: KopSuratConfig = {
   mode: 'text',
-  instansi: 'UNIVERSITAS ISLAM BOGOR',
-  namaSistem: 'SIAKSI - SISTEM INFORMASI ADMINISTRASI DAN KESEKRETARIATAN ORMAWA UIB',
-  subJudul: '"Tertib Administrasi, Progresif Berorganisasi"',
+  baris1: 'HIMPUNAN MAHASISWA PROGRAM STUDI',
+  baris2: 'MANAJEMEN PENDIDIKAN ISLAM',
+  baris3: 'FAKULTAS AGAMA ISLAM',
+  baris4: 'UNIVERSITAS ISLAM BOGOR',
+  baris5: 'Jl. Moh Nur No 112 Leuwimekar Leuwiliang Bogor 16640 Jawa Barat',
+  baris6: 'IG: @hmpsmpi.uib | Email: hmpsmpi@uib.ac.id | Narahubung: 08xx-xxxx-xxxx',
+  instansi: 'HIMPUNAN MAHASISWA PROGRAM STUDI MANAJEMEN PENDIDIKAN ISLAM',
+  namaSistem: 'FAKULTAS AGAMA ISLAM - UNIVERSITAS ISLAM BOGOR',
+  subJudul: 'Jl. Moh Nur No 112 Leuwimekar Leuwiliang Bogor 16640 Jawa Barat',
   logoUrl: '/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg',
-  rightLogoUrl: '/assets/aistudio/B443C882-D294-49A8-AAE7-73DBA70A68D5_d8b6524b.jpg',
+  rightLogoUrl: '',
   showRightLogo: true,
   kopImageUrl: '',
   kotaTandaTangan: 'Bogor',
+};
+
+export const normalizeKopSurat = (raw?: Partial<KopSuratConfig>): KopSuratConfig => {
+  const merged: KopSuratConfig = {
+    ...DEFAULT_KOP_SURAT,
+    ...(raw || {}),
+    baris1: raw?.baris1 ?? DEFAULT_KOP_SURAT.baris1,
+    baris2: raw?.baris2 ?? DEFAULT_KOP_SURAT.baris2,
+    baris3: raw?.baris3 ?? DEFAULT_KOP_SURAT.baris3,
+    baris4: raw?.baris4 ?? DEFAULT_KOP_SURAT.baris4,
+    baris5: raw?.baris5 ?? DEFAULT_KOP_SURAT.baris5,
+    baris6: raw?.baris6 ?? DEFAULT_KOP_SURAT.baris6,
+  };
+
+  if (!raw?.rightLogoFileName && raw?.rightLogoUrl === LEGACY_AUTO_RIGHT_LOGO_URL) {
+    merged.rightLogoUrl = '';
+  }
+
+  return merged;
 };
 
 export const INITIAL_STATE: AppStateData = {
@@ -386,10 +414,7 @@ export const loadAccountAppData = (user: User, allUsers?: User[]): AppStateData 
       integrations: {
         ...INITIAL_STATE.integrations,
         ...(parsed.integrations || {}),
-        kopSurat: {
-          ...DEFAULT_KOP_SURAT,
-          ...(parsed.integrations?.kopSurat || {}),
-        },
+        kopSurat: normalizeKopSurat(parsed.integrations?.kopSurat),
       },
       backupInfo: { ...INITIAL_STATE.backupInfo, ...(parsed.backupInfo || {}) },
     };
@@ -554,11 +579,11 @@ export const exportSuratMasukToExcel = (
   fileName: string = `Buku_Agenda_Surat_Masuk_A4_${new Date().toISOString().split('T')[0]}.xlsx`,
   kopSurat?: KopSuratConfig
 ): void => {
-  const kop = { ...DEFAULT_KOP_SURAT, ...(kopSurat || {}) };
+  const kop = normalizeKopSurat(kopSurat);
   const aoa: (string | number)[][] = [
-    [`${kop.instansi} - ${kop.namaSistem}`],
+    [`${kop.baris1} ${kop.baris2} — ${kop.baris3} ${kop.baris4}`],
     ['BUKU AGENDA SURAT MASUK (FORMAT A4)'],
-    [`${kop.subJudul} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
+    [`${kop.baris5}${kop.baris6 ? ` | ${kop.baris6}` : ''} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
     ['No', 'Tanggal Masuk', 'No. Surat', 'Perihal Isi Surat', 'Tanggal Acara', 'Pengirim Surat', 'Keterangan'],
   ];
@@ -620,7 +645,7 @@ export const exportKeuanganToExcel = (
   fileName: string = `Laporan_Keuangan_Kas_A4_${new Date().toISOString().split('T')[0]}.xlsx`,
   kopSurat?: KopSuratConfig
 ): void => {
-  const kop = { ...DEFAULT_KOP_SURAT, ...(kopSurat || {}) };
+  const kop = normalizeKopSurat(kopSurat);
   const totalPemasukan = transactions
     .filter((t) => t.jenis === 'Pemasukan')
     .reduce((acc, curr) => acc + curr.nominal, 0);
@@ -632,9 +657,9 @@ export const exportKeuanganToExcel = (
   const saldoAkhir = transactions.length > 0 ? transactions[0].saldoSetelah : 0;
 
   const aoa: (string | number)[][] = [
-    [`${kop.instansi} - ${kop.namaSistem}`],
+    [`${kop.baris1} ${kop.baris2} — ${kop.baris3} ${kop.baris4}`],
     ['BUKU KAS KEUANGAN ORGANISASI (FORMAT A4)'],
-    [`Pemasukan, Pengeluaran & Saldo Akhir | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
+    [`${kop.baris5}${kop.baris6 ? ` | ${kop.baris6}` : ''} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
     ['No', 'Tanggal', 'Sumber Dana', 'Alokasi', 'Pemasukan (Rp)', 'Pengeluaran (Rp)', 'Saldo Akhir (Rp)', 'Penanggung Jawab'],
   ];
@@ -764,11 +789,11 @@ export const exportSuratKeluarToExcel = (
   fileName: string = `Buku_Agenda_Surat_Keluar_A4_${new Date().toISOString().split('T')[0]}.xlsx`,
   kopSurat?: KopSuratConfig
 ): void => {
-  const kop = { ...DEFAULT_KOP_SURAT, ...(kopSurat || {}) };
+  const kop = normalizeKopSurat(kopSurat);
   const aoa: (string | number)[][] = [
-    [`${kop.instansi} - ${kop.namaSistem}`],
+    [`${kop.baris1} ${kop.baris2} — ${kop.baris3} ${kop.baris4}`],
     ['BUKU AGENDA SURAT KELUAR (FORMAT A4)'],
-    [`${kop.subJudul} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
+    [`${kop.baris5}${kop.baris6 ? ` | ${kop.baris6}` : ''} | Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`],
     [],
     ['No', 'Tanggal Surat', 'No. Surat', 'Dikirim Kepada', 'Perihal Isi Surat', 'Keterangan'],
   ];

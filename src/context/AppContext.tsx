@@ -14,6 +14,7 @@ import {
   normalizeAccountName,
   formatRupiah,
   DEFAULT_KOP_SURAT,
+  normalizeKopSurat,
 } from '../services/storage';
 import {
   CloudSessionMeta,
@@ -999,25 +1000,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     showToast('Preferensi Tampilan', 'Tema antarmuka berhasil disesuaikan.', 'success');
   };
 
-  const kopSurat: KopSuratConfig = {
-    ...DEFAULT_KOP_SURAT,
-    ...(state.integrations.kopSurat || {}),
-  };
+  const kopSurat: KopSuratConfig = normalizeKopSurat(state.integrations.kopSurat);
 
   const updateKopSurat = (patch: Partial<KopSuratConfig>) => {
     setState((prev) => {
-      const currentKop: KopSuratConfig = {
-        ...DEFAULT_KOP_SURAT,
-        ...(prev.integrations.kopSurat || {}),
+      const currentKop = normalizeKopSurat(prev.integrations.kopSurat);
+      const nextKop: KopSuratConfig = {
+        ...currentKop,
+        ...patch,
       };
+      if (patch.baris2 !== undefined) {
+        nextKop.instansi = `${nextKop.baris1 || DEFAULT_KOP_SURAT.baris1} ${patch.baris2}`.trim();
+      }
+      if (patch.baris4 !== undefined) {
+        nextKop.namaSistem = `${nextKop.baris3 || DEFAULT_KOP_SURAT.baris3} - ${patch.baris4}`.trim();
+      }
+      if (patch.baris5 !== undefined) {
+        nextKop.subJudul = patch.baris5;
+      }
       return {
         ...prev,
         integrations: {
           ...prev.integrations,
-          kopSurat: {
-            ...currentKop,
-            ...patch,
-          },
+          kopSurat: nextKop,
         },
       };
     });
@@ -1031,7 +1036,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         kopSurat: { ...DEFAULT_KOP_SURAT },
       },
     }));
-    showToast('Kop Surat Direset', 'Kop surat & keuangan dikembalikan ke pengaturan default SIAKSI.', 'info');
+    showToast('Kop Surat Direset', 'Kop surat & keuangan dikembalikan ke pengaturan default.', 'info');
   };
 
   const updateIntegrations = (patch: Partial<ThirdPartyIntegrationConfig>) => {

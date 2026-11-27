@@ -9,11 +9,11 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   AppStateData,
-  DEFAULT_KOP_SURAT,
   INITIAL_STATE,
   createFreshAccountData,
   loadAccountAppData,
   normalizeAccountName,
+  normalizeKopSurat,
 } from './storage';
 import { User } from '../types';
 
@@ -223,10 +223,7 @@ export const sanitizeStatePayloadForCloud = (
     integrations: {
       ...INITIAL_STATE.integrations,
       ...(state.integrations || {}),
-      kopSurat: {
-        ...DEFAULT_KOP_SURAT,
-        ...(state.integrations?.kopSurat || {}),
-      },
+      kopSurat: normalizeKopSurat(state.integrations?.kopSurat),
     },
     theme: { ...INITIAL_STATE.theme, ...(state.theme || {}) },
     vaultEncrypted: Boolean(state.vaultEncrypted ?? true),
@@ -287,10 +284,7 @@ export const hydrateStateFromCloudPayload = (
     integrations: {
       ...INITIAL_STATE.integrations,
       ...(safeRemote.integrations || {}),
-      kopSurat: {
-        ...DEFAULT_KOP_SURAT,
-        ...(safeRemote.integrations?.kopSurat || {}),
-      },
+      kopSurat: normalizeKopSurat(safeRemote.integrations?.kopSurat),
     },
     backupInfo: { ...INITIAL_STATE.backupInfo, ...(safeRemote.backupInfo || {}) },
   };

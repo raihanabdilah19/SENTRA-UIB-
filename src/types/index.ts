@@ -176,6 +176,12 @@ export interface CloudBackupInfo {
 
 export interface KopSuratConfig {
   mode: 'text' | 'image';
+  baris1?: string;
+  baris2?: string;
+  baris3?: string;
+  baris4?: string;
+  baris5?: string;
+  baris6?: string;
   instansi: string;
   namaSistem: string;
   subJudul: string;
