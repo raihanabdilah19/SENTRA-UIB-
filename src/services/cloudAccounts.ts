@@ -15,7 +15,14 @@ import {
   normalizeAccountName,
   normalizeKopSurat,
 } from './storage';
-import { User } from '../types';
+import { AccountMode, User } from '../types';
+import {
+  MPM_UIB_SERVER_CODE,
+  MPM_UIB_SERVER_KEY,
+  MPM_UIB_SERVER_NAME,
+  findOrmawaByAccountKey,
+  isMpmServerUsername,
+} from './ormawaDirectory';
 
 const ACTIVE_CLOUD_SESSION_KEY = 'sentra_uib_cloud_session_v1';
 const MAX_FIRESTORE_PAYLOAD_BYTES = 850_000;
@@ -185,12 +192,30 @@ const stripUndefined = <T>(val: T): T => {
   return val;
 };
 
+export const resolveEnforcedRoleFields = (
+  name: string
+): Pick<User, 'accountMode' | 'serverCode' | 'serverKey' | 'serverName'> => {
+  const isServer = isMpmServerUsername(name);
+  return {
+    accountMode: isServer ? 'server' : 'client',
+    serverCode: MPM_UIB_SERVER_CODE,
+    serverKey: MPM_UIB_SERVER_KEY,
+    serverName: MPM_UIB_SERVER_NAME,
+  };
+};
+
 export const sanitizeStatePayloadForCloud = (
   state: AppStateData
 ): { payload: AppStateData; trimmedLargeAttachments: boolean } => {
+  const normalizedDisplayName = (state.currentUser.name || 'Pengguna')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 160);
+  const enforcedRole = resolveEnforcedRoleFields(normalizedDisplayName);
+
   const safeUser: User = {
     id: state.currentUser.id || 'user-' + Date.now(),
-    name: (state.currentUser.name || 'Pengguna').trim().replace(/\s+/g, ' ').slice(0, 160),
+    name: normalizedDisplayName,
     email: state.currentUser.email || '',
     password: '', // Never store plaintext password in Firestore
     role: state.currentUser.role || 'superadmin',
@@ -204,6 +229,7 @@ export const sanitizeStatePayloadForCloud = (
         : 'SIAKSI',
     phone: state.currentUser.phone || '',
     lastActive: state.currentUser.lastActive || 'Aktif Sekarang',
+    ...enforcedRole,
   };
 
   let payload: AppStateData = stripUndefined({
@@ -261,6 +287,7 @@ export const hydrateStateFromCloudPayload = (
   localAccounts: User[]
 ): AppStateData => {
   const safeRemote = payload || {};
+  const enforcedRole = resolveEnforcedRoleFields(user.name || safeRemote.currentUser?.name || '');
   return {
     ...INITIAL_STATE,
     ...safeRemote,
@@ -269,6 +296,7 @@ export const hydrateStateFromCloudPayload = (
       ...(safeRemote.currentUser || user),
       ...user,
       password: user.password || '',
+      ...enforcedRole,
     },
     suratMasuk: safeRemote.suratMasuk || [],
     suratKeluar: safeRemote.suratKeluar || [],
@@ -298,10 +326,18 @@ export interface CloudAuthResult {
   error?: string;
 }
 
+export interface RegisterCloudOptions {
+  accountMode?: AccountMode;
+  serverCode?: string;
+  serverKey?: string;
+  serverName?: string;
+}
+
 export const registerAccountInCloud = async (
   name: string,
   password: string,
-  localAccounts: User[]
+  localAccounts: User[],
+  options?: RegisterCloudOptions
 ): Promise<CloudAuthResult> => {
   const cleanName = name.trim().replace(/\s+/g, ' ');
   const cleanPassword = password.trim();
@@ -315,6 +351,14 @@ export const registerAccountInCloud = async (
   const authVerifier = await computeAuthVerifier(cleanName, cleanPassword);
   const docPath = `accounts/${accountKey}`;
 
+  const officialEntry = findOrmawaByAccountKey(accountKey);
+  if (officialEntry) {
+    return {
+      ok: false,
+      error: `Akun "${officialEntry.username}" (${officialEntry.instansi}) sudah tersedia. Silakan masuk melalui tab "Masuk Akun" menggunakan password resmi instansi.`,
+    };
+  }
+
   try {
     const existingSnap = await getDoc(doc(db, 'accounts', accountKey));
     if (existingSnap.exists()) {
@@ -327,6 +371,7 @@ export const registerAccountInCloud = async (
     handleFirestoreError(error, OperationType.GET, docPath);
   }
 
+  const enforcedRole = resolveEnforcedRoleFields(cleanName);
   const newUser: User = {
     id: `user-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
     name: cleanName,
@@ -339,6 +384,10 @@ export const registerAccountInCloud = async (
     division: 'SIAKSI',
     phone: '',
     lastActive: 'Aktif Sekarang',
+    accountMode: options?.accountMode || enforcedRole.accountMode,
+    serverCode: options?.serverCode || enforcedRole.serverCode,
+    serverKey: options?.serverKey || enforcedRole.serverKey,
+    serverName: options?.serverName || enforcedRole.serverName,
   };
 
   const freshData = createFreshAccountData(newUser, [...localAccounts, newUser]);
@@ -398,6 +447,7 @@ export const loginAccountFromCloud = async (
   const passwordHash = await computePasswordHash(cleanName, cleanPassword);
   const authVerifier = await computeAuthVerifier(cleanName, cleanPassword);
   const docPath = `accounts/${accountKey}`;
+  const officialEntry = findOrmawaByAccountKey(accountKey);
 
   let snapData: Record<string, unknown> | null = null;
   try {
@@ -409,6 +459,81 @@ export const loginAccountFromCloud = async (
     handleFirestoreError(error, OperationType.GET, docPath);
   }
 
+  // First-ever login with one of the 23 official SIAKSI Ormawa accounts: verify SHA-256 digest and auto-provision in Firestore
+  if (!snapData && officialEntry) {
+    if (passwordHash !== officialEntry.passwordHash) {
+      return {
+        ok: false,
+        error: 'Password tidak sesuai. Silakan periksa kembali password akun Anda.',
+      };
+    }
+
+    const officialUser: User = {
+      id: `user-${officialEntry.username}-${Date.now()}`,
+      name: officialEntry.username,
+      email: '',
+      password: cleanPassword,
+      role: 'superadmin',
+      avatar:
+        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+      nim: '',
+      division: officialEntry.instansi,
+      phone: '',
+      lastActive: 'Aktif Sekarang',
+      accountMode: officialEntry.accountMode,
+      serverCode: MPM_UIB_SERVER_CODE,
+      serverKey: MPM_UIB_SERVER_KEY,
+      serverName: MPM_UIB_SERVER_NAME,
+    };
+
+    const mergedAccounts = localAccounts.some(
+      (u) => normalizeAccountName(u.name) === normalizedName
+    )
+      ? localAccounts.map((u) =>
+          normalizeAccountName(u.name) === normalizedName ? officialUser : u
+        )
+      : [...localAccounts, officialUser];
+
+    const freshData = createFreshAccountData(officialUser, mergedAccounts);
+    const { payload } = sanitizeStatePayloadForCloud(freshData);
+
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'accountSecrets', accountKey), {
+        accountKey,
+        authVerifier: officialEntry.authVerifier,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'accounts', accountKey), {
+        accountKey,
+        userId: officialUser.id,
+        normalizedName,
+        displayName: officialEntry.username,
+        passwordHash: officialEntry.passwordHash,
+        statePayload: payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, docPath);
+    }
+
+    return {
+      ok: true,
+      user: officialUser,
+      stateData: freshData,
+      sessionMeta: {
+        accountKey,
+        userId: officialUser.id,
+        normalizedName,
+        authVerifier: officialEntry.authVerifier,
+        passwordHash: officialEntry.passwordHash,
+      },
+    };
+  }
+
   // Fallback: If account exists only in this device's legacy localStorage, auto-migrate to cloud now
   if (!snapData) {
     const localMatch = localAccounts.find(
@@ -417,11 +542,13 @@ export const loginAccountFromCloud = async (
     if (localMatch) {
       const localPwd = (localMatch.password || '').trim();
       if (localPwd === '' || localPwd === cleanPassword) {
+        const enforcedRole = resolveEnforcedRoleFields(cleanName);
         const migratedUser: User = {
           ...localMatch,
           name: cleanName,
           password: cleanPassword,
           lastActive: 'Aktif Sekarang',
+          ...enforcedRole,
         };
         const localData = loadAccountAppData(migratedUser, localAccounts);
         const { payload } = sanitizeStatePayloadForCloud(localData);
@@ -483,6 +610,14 @@ export const loginAccountFromCloud = async (
 
   const remotePayload = snapData.statePayload as Partial<AppStateData> | undefined;
   const remoteUser = remotePayload?.currentUser;
+  const enforcedRole = resolveEnforcedRoleFields(cleanName);
+  const resolvedDivision =
+    officialEntry?.instansi && (!remoteUser?.division || remoteUser.division === 'SIAKSI' || remoteUser.division === 'SENTRA UIB')
+      ? officialEntry.instansi
+      : remoteUser?.division && remoteUser.division !== 'SENTRA UIB'
+      ? remoteUser.division
+      : 'SIAKSI';
+
   const loggedUser: User = {
     id: String(snapData.userId || remoteUser?.id || `user-${Date.now()}`),
     name: String(snapData.displayName || remoteUser?.name || cleanName),
@@ -493,12 +628,10 @@ export const loginAccountFromCloud = async (
       remoteUser?.avatar ||
       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     nim: remoteUser?.nim || '',
-    division:
-      remoteUser?.division && remoteUser.division !== 'SENTRA UIB'
-        ? remoteUser.division
-        : 'SIAKSI',
+    division: resolvedDivision,
     phone: remoteUser?.phone || '',
     lastActive: 'Aktif Sekarang',
+    ...enforcedRole,
   };
 
   const mergedAccounts = localAccounts.some(

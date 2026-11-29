@@ -1,4 +1,5 @@
 export type UserRole = 'superadmin' | 'ketua' | 'sekretaris' | 'bendahara' | 'divisi' | 'anggota';
+export type AccountMode = 'client' | 'server';
 
 export interface User {
   id: string;
@@ -11,6 +12,10 @@ export interface User {
   division: string;
   phone?: string;
   lastActive?: string;
+  accountMode?: AccountMode;
+  serverCode?: string;
+  serverKey?: string;
+  serverName?: string;
 }
 
 export type LetterStatus = 'Diterima' | 'Didisposisi' | 'Ditindaklanjuti' | 'Diarsipkan';
@@ -217,4 +222,31 @@ export interface ThemeSettings {
   mode: 'light' | 'dark';
   accentColor: 'blue' | 'indigo' | 'emerald' | 'violet' | 'amber';
   compactDensity: boolean;
+}
+
+export interface ServerClientFeed {
+  serverKey: string;
+  clientKey: string;
+  clientName: string;
+  clientDivision: string;
+  lastAction: string;
+  counts: {
+    suratMasuk: number;
+    suratKeluar: number;
+    dokumen: number;
+    proposal: number;
+    lpj: number;
+    transaksi: number;
+    agenda: number;
+    kejadianPenting: number;
+  };
+  suratMasuk: SuratMasukItem[];
+  suratKeluar: SuratKeluarItem[];
+  dokumen: DokumenOrganisasiItem[];
+  proposalLpj: ProposalLpjItem[];
+  transaksi: TransaksiKeuanganItem[];
+  agenda: AgendaItem[];
+  kejadianPenting: KejadianPentingItem[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }

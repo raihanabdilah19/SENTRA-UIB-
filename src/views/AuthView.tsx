@@ -124,8 +124,8 @@ export const AuthView: React.FC = () => {
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
               {mode === 'login'
-                ? 'Masukkan Nama Lengkap dan Password untuk membuka data organisasi milik akun Anda dari perangkat mana saja.'
-                : 'Daftarkan akun baru dengan Nama Lengkap dan Password agar bisa dibuka dari HP maupun laptop.'}
+                ? 'Masukkan Username instansi (contoh: mpm_uib, bem_uib, himmpro_mpi, ukm_tari) dan Password untuk masuk. Akun mpm_uib otomatis menjadi Server dan akun lainnya menjadi Client.'
+                : 'Daftarkan akun baru. Username selain mpm_uib otomatis berperan sebagai Client yang terhubung ke Server Pusat MPM UIB.'}
             </p>
           </div>
 
@@ -171,7 +171,7 @@ export const AuthView: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Nama Lengkap *
+                Username / Nama Akun *
               </label>
               <div className="relative">
                 <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -180,7 +180,7 @@ export const AuthView: React.FC = () => {
                   required
                   disabled={isSubmitting}
                   autoComplete="username"
-                  placeholder=""
+                  placeholder="Contoh: mpm_uib atau bem_uib"
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
@@ -221,12 +221,14 @@ export const AuthView: React.FC = () => {
               </div>
             </div>
 
+
+
             <div className="p-3.5 rounded-2xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-800/60 flex items-start gap-2.5 text-[11px] text-blue-900 dark:text-blue-200">
               <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
                 {mode === 'register'
-                  ? 'Akun baru akan tersimpan otomatis ke cloud sehingga dapat login dari HP, tablet, maupun laptop kapan saja.'
-                  : 'Akun yang Anda buat di laptop atau HP dapat langsung diakses di perangkat mana pun dengan data yang sama.'}
+                  ? 'Akun baru (selain mpm_uib) otomatis terdaftar sebagai Client dan mengirimkan data ke Server Pusat mpm_uib secara real-time.'
+                  : 'Username mpm_uib otomatis masuk sebagai Server penerima data, sedangkan seluruh username instansi lainnya (BEM, KPR, Himmpro, UKM) masuk sebagai Client.'}
               </p>
             </div>
 

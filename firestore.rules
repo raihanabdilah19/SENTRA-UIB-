@@ -22,6 +22,12 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isCanonicalMpmServerCreate(serverKey, data) {
+      return serverKey == '5c9466869e694a527d0956851cbd65d164f83935b837e066a01bc801caeb7b25'
+        && data.ownerAccountKey == '11510b713c71bc6e61ee77099abf7d81fbf1e3d832ec6e94bd2a274bcd239467'
+        && data.serverCode == 'MPM-UIB';
+    }
+
     function isValidStatePayload(payload) {
       return payload is map
         && payload.keys().hasAll([
@@ -129,6 +135,86 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidServerDoc(data) {
+      return data.keys().hasAll([
+          'serverKey',
+          'serverCode',
+          'serverName',
+          'ownerAccountKey',
+          'ownerName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'serverKey',
+          'serverCode',
+          'serverName',
+          'ownerAccountKey',
+          'ownerName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.serverKey)
+        && data.serverCode is string && data.serverCode.size() >= 2 && data.serverCode.size() <= 64
+        && data.serverName is string && data.serverName.size() >= 1 && data.serverName.size() <= 160
+        && isValidId(data.ownerAccountKey)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServerClientFeed(data) {
+      return data.keys().hasAll([
+          'serverKey',
+          'clientKey',
+          'clientName',
+          'clientDivision',
+          'lastAction',
+          'counts',
+          'suratMasuk',
+          'suratKeluar',
+          'dokumen',
+          'proposalLpj',
+          'transaksi',
+          'agenda',
+          'kejadianPenting',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'serverKey',
+          'clientKey',
+          'clientName',
+          'clientDivision',
+          'lastAction',
+          'counts',
+          'suratMasuk',
+          'suratKeluar',
+          'dokumen',
+          'proposalLpj',
+          'transaksi',
+          'agenda',
+          'kejadianPenting',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.serverKey)
+        && isValidId(data.clientKey)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 160
+        && data.clientDivision is string && data.clientDivision.size() >= 1 && data.clientDivision.size() <= 120
+        && data.lastAction is string && data.lastAction.size() <= 240
+        && data.counts is map
+        && data.suratMasuk is list && data.suratMasuk.size() <= 500
+        && data.suratKeluar is list && data.suratKeluar.size() <= 500
+        && data.dokumen is list && data.dokumen.size() <= 500
+        && data.proposalLpj is list && data.proposalLpj.size() <= 500
+        && data.transaksi is list && data.transaksi.size() <= 1000
+        && data.agenda is list && data.agenda.size() <= 500
+        && data.kejadianPenting is list && data.kejadianPenting.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /accountSecrets/{accountKey} {
       allow get, list, delete: if false;
 
@@ -179,6 +265,81 @@ service cloud.firestore {
           'statePayload',
           'updatedAt'
         ]);
+    }
+
+    match /servers/{serverKey} {
+      allow list, delete: if false;
+
+      allow get: if isValidId(serverKey);
+
+      allow create: if isValidId(serverKey)
+        && isValidServerDoc(incoming())
+        && incoming().serverKey == serverKey
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          exists(/databases/$(database)/documents/accounts/$(incoming().ownerAccountKey))
+          || isCanonicalMpmServerCreate(serverKey, incoming())
+        );
+
+      allow update: if isValidId(serverKey)
+        && isValidServerDoc(incoming())
+        && incoming().serverKey == existing().serverKey
+        && incoming().ownerAccountKey == existing().ownerAccountKey
+        && incoming().serverCode == existing().serverCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'serverName',
+          'ownerName',
+          'updatedAt'
+        ]);
+
+      match /clients/{clientKey} {
+        allow delete: if false;
+
+        allow get: if isValidId(serverKey)
+          && isValidId(clientKey)
+          && exists(/databases/$(database)/documents/servers/$(serverKey));
+
+        allow list: if isValidId(serverKey)
+          && existing().serverKey == serverKey
+          && existing().clientKey is string;
+
+        allow create: if isValidId(serverKey)
+          && isValidId(clientKey)
+          && isValidServerClientFeed(incoming())
+          && incoming().serverKey == serverKey
+          && incoming().clientKey == clientKey
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/servers/$(serverKey))
+          && exists(/databases/$(database)/documents/accounts/$(clientKey));
+
+        allow update: if isValidId(serverKey)
+          && isValidId(clientKey)
+          && isValidServerClientFeed(incoming())
+          && incoming().serverKey == existing().serverKey
+          && incoming().clientKey == existing().clientKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/servers/$(serverKey))
+          && exists(/databases/$(database)/documents/accounts/$(clientKey))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'clientName',
+            'clientDivision',
+            'lastAction',
+            'counts',
+            'suratMasuk',
+            'suratKeluar',
+            'dokumen',
+            'proposalLpj',
+            'transaksi',
+            'agenda',
+            'kejadianPenting',
+            'updatedAt'
+          ]);
+      }
     }
   }
 }

@@ -14,6 +14,8 @@ import {
   X,
   ShieldCheck,
   FileSpreadsheet,
+  Server,
+  Radio,
 } from 'lucide-react';
 import { useApp, NavTab } from '../context/AppContext';
 
@@ -25,14 +27,18 @@ interface NavItem {
 }
 
 export const Sidebar: React.FC = () => {
-  const { currentTab, setCurrentTab, sidebarOpen, setSidebarOpen, state } = useApp();
+  const { currentTab, setCurrentTab, sidebarOpen, setSidebarOpen, state, serverClients } = useApp();
 
+  const isServerMode = (state.currentUser.accountMode || 'client') === 'server';
   const totalSurat = state.suratMasuk.length + state.suratKeluar.length;
   const totalProposal = state.proposalLpj.filter((p) => p.jenis === 'Proposal').length;
   const totalLpj = state.proposalLpj.filter((p) => p.jenis === 'LPJ').length;
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: Home },
+    ...(isServerMode
+      ? [{ id: 'server-monitor' as NavTab, label: 'Data Client (Server)', icon: Server, badgeCount: serverClients.length }]
+      : []),
     { id: 'surat-menyurat', label: 'Surat Menyurat', icon: Mail, badgeCount: totalSurat },
     { id: 'arsip', label: 'Arsip Organisasi', icon: FolderArchive, badgeCount: state.dokumen.length },
     { id: 'proposal', label: 'Proposal', icon: FileText, badgeCount: totalProposal },
@@ -122,7 +128,38 @@ export const Sidebar: React.FC = () => {
         </nav>
 
         {/* Bottom Graphic: University Columns Illustration */}
-        <div className="relative mt-auto pt-4 px-4 pb-4 overflow-hidden border-t border-white/5 bg-gradient-to-t from-[#060e24] to-transparent">
+        <div className="relative mt-auto pt-3 px-4 pb-4 overflow-hidden border-t border-white/5 bg-gradient-to-t from-[#060e24] to-transparent">
+          {/* Compact Automatic Server / Client Indicator */}
+          {isServerMode ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentTab('server-monitor');
+                setSidebarOpen(false);
+              }}
+              className="w-full mb-2.5 px-2.5 py-2 rounded-xl bg-white/8 hover:bg-white/12 border border-white/10 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-white truncate">
+                  <Server className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="truncate">SERVER: {state.currentUser.serverCode || 'MPM-UIB'}</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded-full bg-blue-500/40 text-blue-100 text-[9px] font-bold shrink-0">
+                  {serverClients.length}
+                </span>
+              </div>
+            </button>
+          ) : (
+            <div className="w-full mb-2.5 px-2.5 py-2 rounded-xl bg-white/8 border border-white/10 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-white truncate">
+                  <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">CLIENT &rarr; MPM-UIB</span>
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Subtle Security Badge */}
           <div className="flex items-center gap-1.5 text-[10px] text-emerald-400/90 mb-2 font-medium">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />

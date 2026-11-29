@@ -2,7 +2,7 @@
   "entities": {
     "AccountWorkspace": {
       "title": "AccountWorkspace",
-      "description": "Cloud-synced SENTRA UIB workspace account document keyed by deterministic SHA-256 accountKey, storing hashed login verifier and full per-account organization state.",
+      "description": "Cloud-synced SIAKSI workspace account document keyed by deterministic SHA-256 accountKey, storing hashed login verifier and full per-account organization state.",
       "type": "object",
       "properties": {
         "accountKey": {
@@ -39,7 +39,7 @@
         },
         "statePayload": {
           "type": "object",
-          "description": "Native Firestore map containing all per-account SENTRA UIB organization records (without plaintext password)."
+          "description": "Native Firestore map containing all per-account SIAKSI organization records (without plaintext password)."
         },
         "createdAt": {
           "type": "string",
@@ -106,6 +106,162 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ServerWorkspace": {
+      "title": "ServerWorkspace",
+      "description": "Central Server hub keyed by SHA-256 of normalized serverCode that receives real-time inputs from connected Client accounts.",
+      "type": "object",
+      "properties": {
+        "serverKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Deterministic SHA-256 hex key derived from normalized serverCode."
+        },
+        "serverCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "description": "Human-readable uppercase server join code."
+        },
+        "serverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Display title of the central Server hub."
+        },
+        "ownerAccountKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Account key of the Server owner."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Display name of the Server owner."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when server hub was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest metadata update."
+        }
+      },
+      "required": [
+        "serverKey",
+        "serverCode",
+        "serverName",
+        "ownerAccountKey",
+        "ownerName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServerClientFeed": {
+      "title": "ServerClientFeed",
+      "description": "Real-time snapshot of data inputted by a connected Client account for observation by the Server.",
+      "type": "object",
+      "properties": {
+        "serverKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Parent Server SHA-256 key."
+        },
+        "clientKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Client account SHA-256 key."
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Client account display name."
+        },
+        "clientDivision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Client organization or division label."
+        },
+        "lastAction": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Summary of the most recent client input action."
+        },
+        "counts": {
+          "type": "object",
+          "description": "Summary item counts per module."
+        },
+        "suratMasuk": {
+          "type": "array",
+          "description": "Client incoming letter items."
+        },
+        "suratKeluar": {
+          "type": "array",
+          "description": "Client outgoing letter items."
+        },
+        "dokumen": {
+          "type": "array",
+          "description": "Client organization archive documents."
+        },
+        "proposalLpj": {
+          "type": "array",
+          "description": "Client Proposal & LPJ items."
+        },
+        "transaksi": {
+          "type": "array",
+          "description": "Client financial transaction records."
+        },
+        "agenda": {
+          "type": "array",
+          "description": "Client scheduled agenda items."
+        },
+        "kejadianPenting": {
+          "type": "array",
+          "description": "Client important incident records."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when client first connected."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest client data sync."
+        }
+      },
+      "required": [
+        "serverKey",
+        "clientKey",
+        "clientName",
+        "clientDivision",
+        "lastAction",
+        "counts",
+        "suratMasuk",
+        "suratKeluar",
+        "dokumen",
+        "proposalLpj",
+        "transaksi",
+        "agenda",
+        "kejadianPenting",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -113,13 +269,25 @@
       "schema": {
         "$ref": "#/entities/AccountWorkspace"
       },
-      "description": "Stores each SENTRA UIB account workspace synced across all user devices."
+      "description": "Stores each SIAKSI account workspace synced across all user devices."
     },
     "/accountSecrets/{accountKey}": {
       "schema": {
         "$ref": "#/entities/AccountSecret"
       },
       "description": "Non-readable write-proof verifier documents enforcing authorized updates to accounts."
+    },
+    "/servers/{serverKey}": {
+      "schema": {
+        "$ref": "#/entities/ServerWorkspace"
+      },
+      "description": "Central Server hubs that collect and monitor real-time inputs from connected Client accounts."
+    },
+    "/servers/{serverKey}/clients/{clientKey}": {
+      "schema": {
+        "$ref": "#/entities/ServerClientFeed"
+      },
+      "description": "Per-client real-time data feed received by a Server hub."
     }
   }
 }

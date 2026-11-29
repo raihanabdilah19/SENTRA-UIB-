@@ -13,6 +13,7 @@ import { startAutoUpdateWatcher } from './services/autoUpdate';
 // Views
 import { AuthView } from './views/AuthView';
 import { DashboardView } from './views/DashboardView';
+import { ServerMonitorView } from './views/ServerMonitorView';
 import { SuratMenyuratView } from './views/SuratMenyuratView';
 import { ArsipDokumenView } from './views/ArsipDokumenView';
 import { ProposalLpjView } from './views/ProposalLpjView';
@@ -48,6 +49,8 @@ const MainLayout: React.FC = () => {
     switch (currentTab) {
       case 'dashboard':
         return <DashboardView />;
+      case 'server-monitor':
+        return <ServerMonitorView />;
       case 'surat-menyurat':
       case 'surat-masuk':
       case 'surat-keluar':

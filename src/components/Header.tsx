@@ -12,6 +12,8 @@ import {
   DollarSign,
   FileText,
   User as UserIcon,
+  Server,
+  Radio,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -25,6 +27,8 @@ export const Header: React.FC = () => {
     markNotificationAsRead,
     markAllNotificationsAsRead,
     setCurrentTab,
+    serverSyncStatus,
+    serverClients,
   } = useApp();
 
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -54,6 +58,8 @@ export const Header: React.FC = () => {
     switch (currentTab) {
       case 'dashboard':
         return 'Dashboard';
+      case 'server-monitor':
+        return 'Pusat Penerima Data Server';
       case 'surat-menyurat':
       case 'surat-masuk':
       case 'surat-keluar':
@@ -114,10 +120,46 @@ export const Header: React.FC = () => {
         </h1>
       </div>
 
-      {/* Right: Cloud Sync Pill, Notifications, User profile */}
+      {/* Right: Mode Server/Client Pill, Cloud Sync Pill, Notifications, User profile */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 md:gap-4 shrink-0">
+        {/* Automatic Server / Client Mode Pill */}
+        {(state.currentUser.accountMode || 'client') === 'server' ? (
+          <button
+            type="button"
+            onClick={() => setCurrentTab('server-monitor')}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 text-[10.5px] sm:text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer"
+            title="Buka Pusat Penerima Data Client"
+          >
+            <Server className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate max-w-[135px] sm:max-w-none">
+              SERVER: {state.currentUser.serverCode || 'MPM-UIB'}
+            </span>
+            <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[9.5px]">
+              {serverClients.length}
+            </span>
+          </button>
+        ) : (
+          <div
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 text-[10.5px] sm:text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
+            title="Setiap unggahan otomatis terkirim ke Server mpm_uib"
+          >
+            <Radio
+              className={`w-3.5 h-3.5 shrink-0 ${
+                serverSyncStatus === 'syncing'
+                  ? 'text-amber-500 animate-pulse'
+                  : serverSyncStatus === 'error'
+                  ? 'text-red-500'
+                  : 'text-emerald-500'
+              }`}
+            />
+            <span className="truncate max-w-[140px] sm:max-w-none">
+              CLIENT &rarr; MPM-UIB
+            </span>
+          </div>
+        )}
+
         {/* Real-time Cloud Sync Pill (Desktop) */}
-        <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           <Cloud className="w-3.5 h-3.5" />
           <span>Tersimpan Otomatis</span>

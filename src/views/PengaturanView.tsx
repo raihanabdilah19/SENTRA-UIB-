@@ -27,7 +27,6 @@ export const PengaturanView: React.FC = () => {
     state,
     updateTheme,
     updateIntegrations,
-    updateBackupInfo,
     triggerBackupNow,
     restoreFromSnapshot,
     resetAllData,
@@ -154,7 +153,7 @@ export const PengaturanView: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveSection('security')}
-          className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer col-span-2 sm:col-span-1 ${
+          className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeSection === 'security'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -163,6 +162,7 @@ export const PengaturanView: React.FC = () => {
           <Shield className="w-4 h-4 shrink-0" /> Keamanan &amp; Enkripsi
         </button>
       </div>
+
 
       {/* SECTION 0: KOP SURAT & KEUANGAN */}
       {activeSection === 'kop' && (

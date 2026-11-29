@@ -24,6 +24,7 @@ import {
   loadCloudSessionMeta,
   loginAccountFromCloud,
   registerAccountInCloud,
+  resolveEnforcedRoleFields,
   saveAccountStateToCloud,
   saveCloudSessionMeta,
   subscribeToAccountCloud,
@@ -31,7 +32,21 @@ import {
   updateAccountCredentialsInCloud,
 } from '../services/cloudAccounts';
 import {
+  ensureCanonicalMpmServerExists,
+  subscribeToServerClients,
+  syncClientStateToServer,
+  toMillisSafe,
+} from '../services/serverClientSync';
+import {
+  MPM_UIB_SERVER_CODE,
+  MPM_UIB_SERVER_KEY,
+  MPM_UIB_SERVER_NAME,
+  isMpmServerUsername,
+} from '../services/ormawaDirectory';
+import {
   User,
+  AccountMode,
+  ServerClientFeed,
   BukuAgendaSuratRow,
   SuratMasukItem,
   SuratKeluarItem,
@@ -51,6 +66,7 @@ import { playNotificationChime, sendSimulatedEmail } from '../services/notificat
 
 export type NavTab =
   | 'dashboard'
+  | 'server-monitor'
   | 'surat-menyurat'
   | 'surat-masuk'
   | 'surat-keluar'
@@ -108,10 +124,24 @@ interface AppContextType {
   isAuthenticated: boolean;
   loginUser: (user: User) => void;
   loginWithCredentials: (name: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  registerAndLoginAccount: (name: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  registerAndLoginAccount: (
+    name: string,
+    password: string,
+    options?: { accountMode?: AccountMode; serverCode?: string; serverName?: string }
+  ) => Promise<{ ok: boolean; error?: string }>;
   logoutUser: () => void;
   updateCurrentUserProfile: (updated: Partial<User>) => Promise<{ ok: boolean; error?: string }>;
   switchUser: (userId: string) => void;
+
+  // Server & Client Real-Time Collaboration
+  serverClients: ServerClientFeed[];
+  serverSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  syncClientNow: () => Promise<boolean>;
+  importClientRecordToServer: (
+    feed: ServerClientFeed,
+    category: 'suratMasuk' | 'suratKeluar' | 'dokumen' | 'proposalLpj' | 'transaksi' | 'agenda' | 'kejadianPenting',
+    itemId: string
+  ) => void;
 
   // CRUD for collections
   addSuratMasuk: (item: Omit<SuratMasukItem, 'id'>) => void;
@@ -191,9 +221,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [cloudSession, setCloudSession] = useState<CloudSessionMeta | null>(() =>
     loadCloudSessionMeta()
   );
+  const [serverClients, setServerClients] = useState<ServerClientFeed[]>([]);
+  const [serverSyncStatus, setServerSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
   const isApplyingRemoteRef = useRef(false);
   const cloudSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clientPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastClientActionRef = useRef<string>('Sinkronisasi data Client');
+  const prevFeedTimestampsRef = useRef<Record<string, number>>({});
+  const initialServerSnapshotLoadedRef = useRef(false);
+  const initialClientBootSyncedKeyRef = useRef<string>('');
   const latestStateRef = useRef<AppStateData>(state);
   latestStateRef.current = state;
 
@@ -206,7 +243,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       state.currentUser.name !== 'Tamu / Pengunjung'
   );
 
-  // Sync any pre-existing laptop local accounts to Firestore on boot and restore cloudSession if missing
+  // Sync any pre-existing laptop local accounts to Firestore on boot, restore cloudSession if missing, and enforce Server/Client role
   useEffect(() => {
     let cancelled = false;
     const bootstrapCloudAccounts = async () => {
@@ -243,6 +280,69 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, []);
 
+  // Automatically normalize existing logged-in session so mpm_uib is always Server and all others are always Client -> MPM-UIB
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const enforced = resolveEnforcedRoleFields(state.currentUser.name);
+    const needsRoleNormalization =
+      state.currentUser.accountMode !== enforced.accountMode ||
+      state.currentUser.serverKey !== enforced.serverKey ||
+      state.currentUser.serverCode !== enforced.serverCode;
+
+    if (needsRoleNormalization) {
+      setState((prev) => {
+        const updatedUser: User = {
+          ...prev.currentUser,
+          ...enforced,
+        };
+        const updatedAccounts = prev.users.map((u) =>
+          u.id === updatedUser.id ? updatedUser : u
+        );
+        saveRegisteredAccounts(updatedAccounts);
+        saveAccountAppData(updatedUser.id, {
+          ...prev,
+          currentUser: updatedUser,
+          users: updatedAccounts,
+        });
+        return {
+          ...prev,
+          currentUser: updatedUser,
+          users: updatedAccounts,
+        };
+      });
+      return;
+    }
+
+    if (enforced.accountMode === 'server') {
+      void ensureCanonicalMpmServerExists().catch(() => {});
+    } else if (
+      enforced.accountMode === 'client' &&
+      cloudSession?.accountKey &&
+      initialClientBootSyncedKeyRef.current !== cloudSession.accountKey
+    ) {
+      initialClientBootSyncedKeyRef.current = cloudSession.accountKey;
+      const bootState = latestStateRef.current;
+      const bootLabel = `Client ${bootState.currentUser.name} terhubung & sinkronisasi otomatis`;
+      lastClientActionRef.current = bootLabel;
+      setServerSyncStatus('syncing');
+      void syncClientStateToServer({
+        serverKey: MPM_UIB_SERVER_KEY,
+        clientKey: cloudSession.accountKey,
+        state: bootState,
+        lastAction: bootLabel,
+      })
+        .then(() => setServerSyncStatus('synced'))
+        .catch(() => setServerSyncStatus('error'));
+    }
+  }, [
+    isAuthenticated,
+    state.currentUser.name,
+    state.currentUser.accountMode,
+    state.currentUser.serverKey,
+    state.currentUser.serverCode,
+    cloudSession?.accountKey,
+  ]);
+
   // Subscribe to real-time Firestore updates for active account
   useEffect(() => {
     if (!isAuthenticated || !cloudSession?.accountKey) return;
@@ -278,7 +378,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, [isAuthenticated, cloudSession?.accountKey]);
 
-  // Auto-save to localStorage immediately & debounce sync to Firestore cloud
+  // Auto-save to localStorage immediately & debounce sync to Firestore cloud + Client->Server feed
   useEffect(() => {
     if (!isAuthenticated) return;
     saveAppData(state);
@@ -295,9 +395,37 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       });
     }, 500);
 
+    const activeMode = state.currentUser.accountMode || 'client';
+    const targetServerKey = state.currentUser.serverKey;
+    if (activeMode === 'client' && targetServerKey && sessionSnapshot.accountKey) {
+      if (clientPushTimerRef.current) {
+        clearTimeout(clientPushTimerRef.current);
+      }
+      setServerSyncStatus('syncing');
+      const actionLabel = lastClientActionRef.current;
+      clientPushTimerRef.current = setTimeout(() => {
+        void syncClientStateToServer({
+          serverKey: targetServerKey,
+          clientKey: sessionSnapshot.accountKey,
+          state: stateSnapshot,
+          lastAction: actionLabel,
+        })
+          .then(() => {
+            setServerSyncStatus('synced');
+          })
+          .catch((err) => {
+            console.warn('Client->Server sync failed:', err);
+            setServerSyncStatus('error');
+          });
+      }, 650);
+    }
+
     return () => {
       if (cloudSyncTimerRef.current) {
         clearTimeout(cloudSyncTimerRef.current);
+      }
+      if (clientPushTimerRef.current) {
+        clearTimeout(clientPushTimerRef.current);
       }
     };
   }, [state, isAuthenticated, cloudSession]);
@@ -378,6 +506,71 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   }, [state.integrations.emailSmtpEnabled, state.integrations.notificationEmail, state.currentUser.name]);
 
+  // Real-time Server listener for incoming Client data
+  useEffect(() => {
+    const activeMode = state.currentUser.accountMode || 'client';
+    const activeServerKey = state.currentUser.serverKey;
+    if (!isAuthenticated || activeMode !== 'server' || !activeServerKey) {
+      setServerClients([]);
+      prevFeedTimestampsRef.current = {};
+      initialServerSnapshotLoadedRef.current = false;
+      return;
+    }
+
+    initialServerSnapshotLoadedRef.current = false;
+    prevFeedTimestampsRef.current = {};
+
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = subscribeToServerClients(
+        activeServerKey,
+        (feeds) => {
+          setServerClients(feeds);
+          setServerSyncStatus('synced');
+
+          if (!initialServerSnapshotLoadedRef.current) {
+            const initialMap: Record<string, number> = {};
+            feeds.forEach((f) => {
+              initialMap[f.clientKey] = toMillisSafe(f.updatedAt);
+            });
+            prevFeedTimestampsRef.current = initialMap;
+            initialServerSnapshotLoadedRef.current = true;
+            return;
+          }
+
+          feeds.forEach((f) => {
+            const nextMs = toMillisSafe(f.updatedAt);
+            const prevMs = prevFeedTimestampsRef.current[f.clientKey] || 0;
+            if (nextMs > prevMs) {
+              prevFeedTimestampsRef.current[f.clientKey] = nextMs;
+              showToast(
+                `Data Baru dari Client: ${f.clientName}`,
+                f.lastAction || 'Client memperbarui data.',
+                'info'
+              );
+              addNotification({
+                title: `Input Client (${f.clientName})`,
+                message: f.lastAction || 'Client mengirimkan pembaruan data baru ke Server.',
+                type: 'system',
+                linkTo: 'server-monitor',
+              });
+            }
+          });
+        },
+        (err) => {
+          console.warn('Server client subscription error:', err);
+          setServerSyncStatus('error');
+        }
+      );
+    } catch (err) {
+      console.warn('Failed to subscribe server clients:', err);
+    }
+
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
+  }, [isAuthenticated, state.currentUser.accountMode, state.currentUser.serverKey, showToast, addNotification]);
+
   const getMergedAccounts = (): User[] => {
     const stored = getRegisteredAccounts();
     const map = new Map<string, User>();
@@ -447,11 +640,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isApplyingRemoteRef.current = false;
       }, 50);
 
-      setCurrentTabState('dashboard');
+      if (loggedUser.accountMode === 'server' && loggedUser.serverKey === MPM_UIB_SERVER_KEY) {
+        void ensureCanonicalMpmServerExists().catch(() => {});
+      } else if (loggedUser.accountMode === 'client' && loggedUser.serverKey) {
+        lastClientActionRef.current = `Client ${loggedUser.name} (${loggedUser.division}) terhubung ke Server`;
+        void syncClientStateToServer({
+          serverKey: loggedUser.serverKey,
+          clientKey: result.sessionMeta.accountKey,
+          state: finalState,
+          lastAction: lastClientActionRef.current,
+        }).catch(() => {});
+      }
+
+      setCurrentTabState(loggedUser.accountMode === 'server' ? 'server-monitor' : 'dashboard');
       setActiveModal(null);
       showToast(
         'Login Berhasil',
-        `Selamat datang kembali, ${loggedUser.name}! Data akun berhasil disinkronkan.`,
+        loggedUser.accountMode === 'server'
+          ? `Masuk sebagai SERVER (${loggedUser.serverCode || 'MPM-UIB'}). Siap menerima data Client secara real-time.`
+          : `Selamat datang, ${loggedUser.name}! Data Anda otomatis terkirim ke Server ${loggedUser.serverCode || MPM_UIB_SERVER_CODE}.`,
         'success'
       );
       return { ok: true };
@@ -470,9 +677,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   ): Promise<{ ok: boolean; error?: string }> => {
     const cleanName = name.trim().replace(/\s+/g, ' ');
     const cleanPassword = password.trim();
+    const desiredMode: AccountMode = isMpmServerUsername(cleanName) ? 'server' : 'client';
 
     if (!cleanName) {
-      return { ok: false, error: 'Nama lengkap wajib diisi.' };
+      return { ok: false, error: 'Username / nama akun wajib diisi.' };
     }
     if (!cleanPassword) {
       return { ok: false, error: 'Password wajib diisi.' };
@@ -480,13 +688,35 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const accounts = getMergedAccounts();
     try {
-      const result = await registerAccountInCloud(cleanName, cleanPassword, accounts);
+      const resolvedServerCode = MPM_UIB_SERVER_CODE;
+      const resolvedServerKey = MPM_UIB_SERVER_KEY;
+      const resolvedServerName = MPM_UIB_SERVER_NAME;
+
+      const result = await registerAccountInCloud(cleanName, cleanPassword, accounts, {
+        accountMode: desiredMode,
+        serverCode: resolvedServerCode,
+        serverKey: resolvedServerKey,
+        serverName: resolvedServerName,
+      });
       if (!result.ok || !result.user || !result.stateData || !result.sessionMeta) {
         return { ok: false, error: result.error || 'Gagal membuat akun baru.' };
       }
 
-      const newUser = result.user;
-      const updatedAccounts = [...accounts.filter((u) => normalizeAccountName(u.name) !== normalizeAccountName(cleanName)), newUser];
+      if (desiredMode === 'server') {
+        await ensureCanonicalMpmServerExists();
+      }
+
+      const newUser: User = {
+        ...result.user,
+        accountMode: desiredMode,
+        serverCode: resolvedServerCode,
+        serverKey: resolvedServerKey,
+        serverName: resolvedServerName,
+      };
+      const updatedAccounts = [
+        ...accounts.filter((u) => normalizeAccountName(u.name) !== normalizeAccountName(cleanName)),
+        newUser,
+      ];
       saveRegisteredAccounts(updatedAccounts);
       setActiveSessionUserId(newUser.id);
       saveCloudSessionMeta(result.sessionMeta);
@@ -504,11 +734,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isApplyingRemoteRef.current = false;
       }, 50);
 
-      setCurrentTabState('dashboard');
+      if (desiredMode === 'client') {
+        lastClientActionRef.current = `Client ${cleanName} bergabung & terhubung otomatis ke Server MPM UIB`;
+        void syncClientStateToServer({
+          serverKey: resolvedServerKey,
+          clientKey: result.sessionMeta.accountKey,
+          state: freshData,
+          lastAction: lastClientActionRef.current,
+        }).catch(() => {});
+      }
+
+      setCurrentTabState(desiredMode === 'server' ? 'server-monitor' : 'dashboard');
       setActiveModal(null);
       showToast(
-        'Akun Baru Berhasil Dibuat',
-        `Selamat datang, ${cleanName}! Akun Anda tersimpan di cloud dan bisa dibuka dari HP maupun laptop.`,
+        desiredMode === 'server' ? 'Akun Server Aktif' : 'Akun Client Berhasil Dibuat',
+        desiredMode === 'server'
+          ? `Anda masuk sebagai Server (${resolvedServerCode}).`
+          : `Terhubung otomatis sebagai Client ke Server MPM UIB (${resolvedServerCode}). Semua unggahan Anda otomatis diterima oleh Server.`,
         'success'
       );
       return { ok: true };
@@ -526,6 +768,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       clearTimeout(cloudSyncTimerRef.current);
       cloudSyncTimerRef.current = null;
     }
+    if (clientPushTimerRef.current) {
+      clearTimeout(clientPushTimerRef.current);
+      clientPushTimerRef.current = null;
+    }
     if (isAuthenticated) {
       saveAccountAppData(state.currentUser.id, state);
       if (cloudSession) {
@@ -537,6 +783,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setActiveSessionUserId(null);
     saveCloudSessionMeta(null);
     setCloudSession(null);
+    setServerClients([]);
+    setServerSyncStatus('idle');
     setState({
       ...INITIAL_STATE,
       users: accounts,
@@ -562,6 +810,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ? state.currentUser.id
         : `user-${Date.now()}`;
 
+    const enforced = resolveEnforcedRoleFields(cleanName);
     const newCurr: User = {
       ...state.currentUser,
       ...updated,
@@ -569,8 +818,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       name: cleanName,
       password: cleanPassword,
       role: updated.role || state.currentUser.role || 'superadmin',
-      division: 'SIAKSI',
+      division: updated.division || state.currentUser.division || 'SIAKSI',
       lastActive: 'Aktif Sekarang',
+      ...enforced,
     };
 
     try {
@@ -631,20 +881,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (isAuthenticated) {
         saveAccountAppData(state.currentUser.id, state);
       }
-      setActiveSessionUserId(target.id);
-      const loaded = loadAccountAppData(target, accounts);
-      setState(loaded);
-      setCurrentTabState('dashboard');
-      if (target.password) {
+      const enforced = resolveEnforcedRoleFields(target.name);
+      const normalizedTarget: User = { ...target, ...enforced };
+      setActiveSessionUserId(normalizedTarget.id);
+      const loaded = loadAccountAppData(normalizedTarget, accounts);
+      setState({
+        ...loaded,
+        currentUser: { ...loaded.currentUser, ...enforced },
+      });
+      setCurrentTabState(enforced.accountMode === 'server' ? 'server-monitor' : 'dashboard');
+      if (normalizedTarget.password) {
         void Promise.all([
-          computeAccountKey(target.name),
-          computePasswordHash(target.name, target.password),
-          computeAuthVerifier(target.name, target.password),
+          computeAccountKey(normalizedTarget.name),
+          computePasswordHash(normalizedTarget.name, normalizedTarget.password),
+          computeAuthVerifier(normalizedTarget.name, normalizedTarget.password),
         ]).then(([accountKey, passwordHash, authVerifier]) => {
           const meta: CloudSessionMeta = {
             accountKey,
-            userId: target.id,
-            normalizedName: normalizeAccountName(target.name),
+            userId: normalizedTarget.id,
+            normalizedName: normalizeAccountName(normalizedTarget.name),
             authVerifier,
             passwordHash,
           };
@@ -655,12 +910,72 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         saveCloudSessionMeta(null);
         setCloudSession(null);
       }
-      showToast('Beralih Akun', `Sekarang masuk sebagai ${target.name}`, 'info');
+      showToast('Beralih Akun', `Sekarang masuk sebagai ${normalizedTarget.name}`, 'info');
     }
+  };
+
+  const syncClientNow = async (): Promise<boolean> => {
+    if (!isAuthenticated || !cloudSession) return false;
+    const serverKey = state.currentUser.serverKey;
+    if (!serverKey) return false;
+    try {
+      setServerSyncStatus('syncing');
+      await syncClientStateToServer({
+        serverKey,
+        clientKey: cloudSession.accountKey,
+        state,
+        lastAction: lastClientActionRef.current || 'Sinkronisasi manual Client',
+      });
+      setServerSyncStatus('synced');
+      showToast('Sinkronisasi Berhasil', `Data berhasil dikirim ke Server ${state.currentUser.serverCode}.`, 'success');
+      return true;
+    } catch (err) {
+      console.error('Manual sync to server failed:', err);
+      setServerSyncStatus('error');
+      showToast('Sinkronisasi Gagal', 'Gagal mengirim data ke Server. Periksa koneksi internet.', 'error');
+      return false;
+    }
+  };
+
+  const importClientRecordToServer = (
+    feed: ServerClientFeed,
+    category: 'suratMasuk' | 'suratKeluar' | 'dokumen' | 'proposalLpj' | 'transaksi' | 'agenda' | 'kejadianPenting',
+    itemId: string
+  ) => {
+    const sourceList = (feed[category] || []) as Array<{ id: string }>;
+    const target = sourceList.find((item) => item.id === itemId);
+    if (!target) return;
+
+    setState((prev) => {
+      const existingList = (prev[category] || []) as Array<{ id: string }>;
+      if (existingList.some((x) => x.id === target.id)) {
+        return prev;
+      }
+      if (category === 'transaksi') {
+        const trx = target as TransaksiKeuanganItem;
+        const latestSaldo = prev.transaksi.length > 0 ? prev.transaksi[0].saldoSetelah : 0;
+        const newSaldo = trx.jenis === 'Pemasukan' ? latestSaldo + trx.nominal : latestSaldo - trx.nominal;
+        return {
+          ...prev,
+          transaksi: [{ ...trx, saldoSetelah: newSaldo }, ...prev.transaksi],
+        };
+      }
+      return {
+        ...prev,
+        [category]: [target, ...existingList],
+      };
+    });
+
+    showToast(
+      'Data Client Diterima ke Server',
+      `Data dari ${feed.clientName} berhasil disalin ke tabel utama Server.`,
+      'success'
+    );
   };
 
   // Surat Masuk CRUD
   const addSuratMasuk = (item: Omit<SuratMasukItem, 'id'>) => {
+    lastClientActionRef.current = `Input Surat Masuk: ${item.perihal} (${item.nomorSurat})`;
     const newItem: SuratMasukItem = {
       ...item,
       id: 'sm-' + Date.now(),
@@ -692,6 +1007,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateSuratMasuk = (id: string, patch: Partial<SuratMasukItem>) => {
+    lastClientActionRef.current = `Pembaruan Surat Masuk #${id}`;
     setState((prev) => ({
       ...prev,
       suratMasuk: prev.suratMasuk.map((s) => (s.id === id ? { ...s, ...patch } : s)),
@@ -701,6 +1017,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteSuratMasuk = (id: string) => {
+    lastClientActionRef.current = `Hapus Surat Masuk #${id}`;
     setState((prev) => ({
       ...prev,
       suratMasuk: prev.suratMasuk.filter((s) => s.id !== id),
@@ -711,6 +1028,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Surat Keluar CRUD
   const addSuratKeluar = (item: Omit<SuratKeluarItem, 'id'>) => {
+    lastClientActionRef.current = `Input Surat Keluar: ${item.perihal} (${item.nomorSurat})`;
     const newItem: SuratKeluarItem = {
       ...item,
       id: 'sk-' + Date.now(),
@@ -744,6 +1062,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateSuratKeluar = (id: string, patch: Partial<SuratKeluarItem>) => {
+    lastClientActionRef.current = `Pembaruan Surat Keluar #${id}`;
     setState((prev) => ({
       ...prev,
       suratKeluar: prev.suratKeluar.map((s) => (s.id === id ? { ...s, ...patch } : s)),
@@ -752,6 +1071,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteSuratKeluar = (id: string) => {
+    lastClientActionRef.current = `Hapus Surat Keluar #${id}`;
     setState((prev) => ({
       ...prev,
       suratKeluar: prev.suratKeluar.filter((s) => s.id !== id),
@@ -761,6 +1081,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Buku Agenda Surat CRUD (Spreadsheet)
   const addBukuAgendaRow = (item: Omit<BukuAgendaSuratRow, 'id' | 'no'>) => {
+    lastClientActionRef.current = `Input Buku Agenda (${item.jenisSurat}): ${item.perihal} (${item.nomorSurat})`;
     const newRow: BukuAgendaSuratRow = {
       ...item,
       id: 'bag-' + Date.now(),
@@ -775,6 +1096,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateBukuAgendaRow = (id: string, patch: Partial<BukuAgendaSuratRow>) => {
+    lastClientActionRef.current = `Pembaruan Buku Agenda #${id}`;
     setState((prev) => ({
       ...prev,
       bukuAgenda: prev.bukuAgenda.map((r) => (r.id === id ? { ...r, ...patch } : r)),
@@ -783,6 +1105,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteBukuAgendaRow = (id: string) => {
+    lastClientActionRef.current = `Hapus Buku Agenda #${id}`;
     setState((prev) => ({
       ...prev,
       bukuAgenda: prev.bukuAgenda.filter((r) => r.id !== id),
@@ -792,6 +1115,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Dokumen CRUD
   const addDokumen = (item: Omit<DokumenOrganisasiItem, 'id' | 'diuploadOleh'> & { tanggalUpload?: string }) => {
+    lastClientActionRef.current = `Upload Arsip: ${item.judul}`;
     const newItem: DokumenOrganisasiItem = {
       ...item,
       id: 'dok-' + Date.now(),
@@ -816,6 +1140,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteDokumen = (id: string) => {
+    lastClientActionRef.current = `Hapus Arsip Dokumen #${id}`;
     setState((prev) => ({
       ...prev,
       dokumen: prev.dokumen.filter((d) => d.id !== id),
@@ -825,6 +1150,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Proposal LPJ CRUD
   const addProposalLpj = (item: Omit<ProposalLpjItem, 'id'> & { tanggalDiajukan?: string }) => {
+    lastClientActionRef.current = `Input ${item.jenis}: ${item.judul}`;
     const newItem: ProposalLpjItem = {
       ...item,
       id: 'prop-' + Date.now(),
@@ -845,6 +1171,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateProposalStatus = (id: string, status: ProposalLpjItem['status'], catatan?: string) => {
+    lastClientActionRef.current = `Update Status Proposal/LPJ: ${status}`;
     setState((prev) => ({
       ...prev,
       proposalLpj: prev.proposalLpj.map((p) => (p.id === id ? { ...p, status, catatan: catatan ?? p.catatan } : p)),
@@ -854,6 +1181,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteProposalLpj = (id: string) => {
+    lastClientActionRef.current = `Hapus Proposal/LPJ #${id}`;
     setState((prev) => ({
       ...prev,
       proposalLpj: prev.proposalLpj.filter((p) => p.id !== id),
@@ -863,6 +1191,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Keuangan CRUD
   const addTransaksi = (item: Omit<TransaksiKeuanganItem, 'id' | 'saldoSetelah'>) => {
+    lastClientActionRef.current = `Input Keuangan (${item.jenis}): ${item.keterangan} (${formatRupiah(item.nominal)})`;
     const latestSaldo = state.transaksi.length > 0 ? state.transaksi[0].saldoSetelah : 0;
     const newSaldo = item.jenis === 'Pemasukan' ? latestSaldo + item.nominal : latestSaldo - item.nominal;
 
@@ -895,6 +1224,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteTransaksi = (id: string) => {
+    lastClientActionRef.current = `Hapus Transaksi Keuangan #${id}`;
     setState((prev) => ({
       ...prev,
       transaksi: prev.transaksi.filter((t) => t.id !== id),
@@ -904,6 +1234,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Agenda CRUD
   const addAgenda = (item: Omit<AgendaItem, 'id'>) => {
+    lastClientActionRef.current = `Input Rencana Agenda: ${item.judul} (${item.tanggal})`;
     const newItem: AgendaItem = {
       ...item,
       id: 'ag-' + Date.now(),
@@ -926,6 +1257,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateAgenda = (id: string, patch: Partial<AgendaItem>) => {
+    lastClientActionRef.current = `Pembaruan Rencana Agenda #${id}`;
     setState((prev) => ({
       ...prev,
       agenda: prev.agenda.map((a) => (a.id === id ? { ...a, ...patch } : a)),
@@ -934,6 +1266,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteAgenda = (id: string) => {
+    lastClientActionRef.current = `Hapus Rencana Agenda #${id}`;
     setState((prev) => ({
       ...prev,
       agenda: prev.agenda.filter((a) => a.id !== id),
@@ -943,6 +1276,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Kejadian Penting CRUD
   const addKejadianPenting = (item: Omit<KejadianPentingItem, 'id'>) => {
+    const agendaTitle = item.namaAgenda || item.namaKegiatan || 'Agenda';
+    const agendaDate = item.tanggal || item.tanggalAcara || '';
+    lastClientActionRef.current = `Input Kejadian Penting: ${agendaTitle} (${agendaDate})`;
     const newItem: KejadianPentingItem = {
       ...item,
       id: 'kp-' + Date.now(),
@@ -953,13 +1289,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ...prev,
       kejadianPenting: [newItem, ...(prev.kejadianPenting || [])],
     }));
-    const agendaTitle = item.namaAgenda || item.namaKegiatan || 'Agenda';
-    const agendaDate = item.tanggal || item.tanggalAcara || '';
     logActivity('Kejadian Penting', 'Kejadian Penting Dicatat', `${agendaTitle} (${agendaDate})`, 'info');
     showToast('Kejadian Penting Tersimpan', `Agenda "${agendaTitle}" berhasil dicatat ke spreadsheet.`, 'success');
   };
 
   const updateKejadianPenting = (id: string, patch: Partial<KejadianPentingItem>) => {
+    lastClientActionRef.current = `Pembaruan Kejadian Penting #${id}`;
     setState((prev) => ({
       ...prev,
       kejadianPenting: (prev.kejadianPenting || []).map((k) => (k.id === id ? { ...k, ...patch } : k)),
@@ -968,6 +1303,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteKejadianPenting = (id: string) => {
+    lastClientActionRef.current = `Hapus Kejadian Penting #${id}`;
     setState((prev) => ({
       ...prev,
       kejadianPenting: (prev.kejadianPenting || []).filter((k) => k.id !== id),
@@ -1137,6 +1473,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         logoutUser,
         updateCurrentUserProfile,
         switchUser,
+        serverClients,
+        serverSyncStatus,
+        syncClientNow,
+        importClientRecordToServer,
         addSuratMasuk,
         updateSuratMasuk,
         deleteSuratMasuk,
