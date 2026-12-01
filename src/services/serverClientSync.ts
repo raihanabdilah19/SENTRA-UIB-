@@ -453,3 +453,45 @@ export const exportServerClientsToExcel = (
   const fileName = `Rekap_Data_Client_Server_${serverCode || 'MPM-UIB'}_${new Date().toISOString().split('T')[0]}.xlsx`;
   XLSX.writeFile(wb, fileName);
 };
+
+export type ServerImportCategory =
+  | 'suratMasuk'
+  | 'suratKeluar'
+  | 'dokumen'
+  | 'proposalLpj'
+  | 'transaksi'
+  | 'agenda'
+  | 'kejadianPenting';
+
+export const isSuratKeluarAddressedToMpm = (tujuan?: string): boolean => {
+  const normalized = (tujuan || '').trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    /(^|[^a-z0-9])mpm/i.test(normalized) ||
+    normalized.includes('majelis permusyawaratan') ||
+    normalized.includes('server pusat')
+  );
+};
+
+export const getImportedSuratMasukId = (clientKey: string, itemId: string): string => {
+  const prefix = (clientKey || 'client').slice(0, 8);
+  return `sm-from-${prefix}-${itemId}`;
+};
+
+export const isClientRecordImportedToServer = (
+  state: AppStateData,
+  feed: ServerClientFeed,
+  category: ServerImportCategory,
+  itemId: string
+): boolean => {
+  if (category === 'suratKeluar') {
+    const sk = (feed.suratKeluar || []).find((x) => x.id === itemId);
+    if (sk && isSuratKeluarAddressedToMpm(sk.tujuan)) {
+      const convertedId = getImportedSuratMasukId(feed.clientKey, itemId);
+      return (state.suratMasuk || []).some((sm) => sm.id === convertedId || sm.id === itemId);
+    }
+  }
+  const list = (state[category] || []) as Array<{ id: string }>;
+  return list.some((item) => item.id === itemId);
+};
+

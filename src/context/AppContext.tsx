@@ -33,6 +33,9 @@ import {
 } from '../services/cloudAccounts';
 import {
   ensureCanonicalMpmServerExists,
+  getImportedSuratMasukId,
+  isSuratKeluarAddressedToMpm,
+  ServerImportCategory,
   subscribeToServerClients,
   syncClientStateToServer,
   toMillisSafe,
@@ -939,12 +942,102 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const importClientRecordToServer = (
     feed: ServerClientFeed,
-    category: 'suratMasuk' | 'suratKeluar' | 'dokumen' | 'proposalLpj' | 'transaksi' | 'agenda' | 'kejadianPenting',
+    category: ServerImportCategory,
     itemId: string
   ) => {
     const sourceList = (feed[category] || []) as Array<{ id: string }>;
     const target = sourceList.find((item) => item.id === itemId);
     if (!target) return;
+
+    if (category === 'suratKeluar') {
+      const sk = target as SuratKeluarItem;
+      if (isSuratKeluarAddressedToMpm(sk.tujuan)) {
+        const convertedId = getImportedSuratMasukId(feed.clientKey, sk.id);
+        const alreadyExists = (latestStateRef.current.suratMasuk || []).some(
+          (sm) => sm.id === convertedId || sm.id === sk.id
+        );
+        if (alreadyExists) {
+          showToast(
+            'Sudah Tersimpan di Surat Masuk',
+            `Surat ${sk.nomorSurat} dari ${feed.clientName} sudah ada di Surat Masuk MPM.`,
+            'info'
+          );
+          return;
+        }
+
+        const today = new Date().toISOString().split('T')[0];
+        const senderLabel =
+          feed.clientDivision && feed.clientDivision !== feed.clientName
+            ? `${feed.clientName} (${feed.clientDivision})`
+            : feed.clientName;
+        const tanggalSurat = sk.tanggalSurat || sk.tanggalKirim || today;
+        const tanggalTerima = sk.tanggalKirim || sk.tanggalSurat || today;
+        const ketNote =
+          sk.keterangan && sk.keterangan !== '-'
+            ? `Surat Keluar dari ${feed.clientName} tertuju ke ${sk.tujuan} • ${sk.keterangan}`
+            : `Surat Keluar dari ${feed.clientName} tertuju ke ${sk.tujuan}`;
+
+        const convertedSuratMasuk: SuratMasukItem = {
+          id: convertedId,
+          nomorSurat: sk.nomorSurat,
+          pengirim: senderLabel,
+          penerima: sk.tujuan || 'MPM UIB',
+          perihal: sk.perihal,
+          tanggalSurat,
+          tanggalTerima,
+          kategori: sk.kategori || 'Eksternal',
+          status: 'Diterima',
+          urgensi: 'Biasa',
+          keterangan: ketNote,
+          fileUrl: sk.fileUrl,
+          fileName: sk.fileName,
+        };
+
+        const agendaRowId = `bag-from-${(feed.clientKey || 'client').slice(0, 8)}-${sk.id}`;
+
+        setState((prev) => {
+          if (prev.suratMasuk.some((sm) => sm.id === convertedId || sm.id === sk.id)) {
+            return prev;
+          }
+          const newAgendaRow: BukuAgendaSuratRow = {
+            id: agendaRowId,
+            no: prev.bukuAgenda.length + 1,
+            tanggalSurat: tanggalTerima,
+            nomorSurat: sk.nomorSurat,
+            perihal: sk.perihal,
+            dituju: sk.tujuan || 'MPM UIB',
+            keterangan: ketNote,
+            penerima: senderLabel,
+            jenisSurat: 'Masuk',
+          };
+          const hasAgendaRow = prev.bukuAgenda.some((row) => row.id === agendaRowId);
+          return {
+            ...prev,
+            suratMasuk: [convertedSuratMasuk, ...prev.suratMasuk],
+            bukuAgenda: hasAgendaRow ? prev.bukuAgenda : [newAgendaRow, ...prev.bukuAgenda],
+          };
+        });
+
+        logActivity(
+          'Surat Masuk',
+          'Surat Masuk MPM dari Client',
+          `${feed.clientName}: ${sk.perihal} (${sk.nomorSurat})`,
+          'success'
+        );
+        addNotification({
+          title: 'Surat Masuk MPM dari Client',
+          message: `Surat keluar ${sk.nomorSurat} dari ${feed.clientName} (${sk.tujuan}) tersimpan di Surat Masuk MPM.`,
+          type: 'mail',
+          linkTo: 'surat-masuk',
+        });
+        showToast(
+          'Tersimpan di Surat Masuk MPM',
+          `Surat dari ${feed.clientName} (${sk.nomorSurat}) disalin ke Surat Masuk & Buku Agenda MPM.`,
+          'success'
+        );
+        return;
+      }
+    }
 
     setState((prev) => {
       const existingList = (prev[category] || []) as Array<{ id: string }>;

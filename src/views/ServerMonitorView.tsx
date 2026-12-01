@@ -27,6 +27,8 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   exportServerClientsToExcel,
+  isClientRecordImportedToServer,
+  isSuratKeluarAddressedToMpm,
   toMillisSafe,
 } from '../services/serverClientSync';
 import {
@@ -517,10 +519,8 @@ export const ServerMonitorView: React.FC = () => {
     return filtered.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [filteredFeeds, searchTerm]);
 
-  const isAlreadyInServer = (category: ImportCategory, id: string): boolean => {
-    const list = (state[category] || []) as Array<{ id: string }>;
-    return list.some((item) => item.id === id);
-  };
+  const isAlreadyInServer = (feed: ServerClientFeed, category: ImportCategory, id: string): boolean =>
+    isClientRecordImportedToServer(state, feed, category, id);
 
   if (!isServerMode) {
     return (
@@ -571,11 +571,14 @@ export const ServerMonitorView: React.FC = () => {
   ];
 
   const renderCopyButton = (feed: ServerClientFeed, category: ImportCategory, itemId: string) => {
-    const imported = isAlreadyInServer(category, itemId);
+    const imported = isAlreadyInServer(feed, category, itemId);
+    const isMpmInbound =
+      category === 'suratKeluar' &&
+      isSuratKeluarAddressedToMpm((feed.suratKeluar || []).find((sk) => sk.id === itemId)?.tujuan);
     if (imported) {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10.5px] font-bold">
-          <CheckCircle2 className="w-3.5 h-3.5" /> Tersalin
+          <CheckCircle2 className="w-3.5 h-3.5" /> {isMpmInbound ? 'Tersalin (Surat Masuk)' : 'Tersalin'}
         </span>
       );
     }
@@ -585,7 +588,7 @@ export const ServerMonitorView: React.FC = () => {
         onClick={() => importClientRecordToServer(feed, category, itemId)}
         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10.5px] font-bold shadow-xs transition-colors cursor-pointer"
       >
-        <ArrowDownToLine className="w-3.5 h-3.5" /> Salin
+        <ArrowDownToLine className="w-3.5 h-3.5" /> {isMpmInbound ? 'Salin ke Surat Masuk' : 'Salin'}
       </button>
     );
   };
@@ -1210,7 +1213,14 @@ export const ServerMonitorView: React.FC = () => {
                         </td>
                         <td className="py-2.5 pr-3 whitespace-nowrap">{item.tanggalSurat || item.tanggalKirim}</td>
                         <td className="py-2.5 pr-3 font-mono">{item.nomorSurat}</td>
-                        <td className="py-2.5 pr-3">{item.tujuan}</td>
+                        <td className="py-2.5 pr-3">
+                          <span>{item.tujuan}</span>
+                          {isSuratKeluarAddressedToMpm(item.tujuan) && (
+                            <p className="text-[10px] font-bold text-blue-600 dark:text-blue-400 mt-0.5">
+                              Tertuju ke MPM → tersimpan ke Surat Masuk MPM
+                            </p>
+                          )}
+                        </td>
                         <td className="py-2.5 pr-3 font-medium text-slate-900 dark:text-white">{item.perihal}</td>
                         <td className="py-2.5 pr-3 text-slate-500">{item.keterangan || '-'}</td>
                         <td className="py-2.5 text-right whitespace-nowrap">

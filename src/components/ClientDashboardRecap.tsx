@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { ServerClientFeed, TransaksiKeuanganItem } from '../types';
 import { formatRupiah } from '../services/storage';
-import { exportServerClientsToExcel, toMillisSafe } from '../services/serverClientSync';
+import { exportServerClientsToExcel, isSuratKeluarAddressedToMpm, toMillisSafe } from '../services/serverClientSync';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const MONTH_FULL = [
@@ -85,7 +85,7 @@ interface ClientDashboardRecapProps {
   feed: ServerClientFeed;
   username?: string;
   hasSyncedData: boolean;
-  isAlreadyInServer: (category: RecapImportCategory, id: string) => boolean;
+  isAlreadyInServer: (feed: ServerClientFeed, category: RecapImportCategory, id: string) => boolean;
   onOpenModule: (clientKey: string, category: RecapModuleTarget) => void;
   onPreviewUpload: (item: RecapPreviewUploadData) => void;
   onDownloadUpload: (item: RecapPreviewUploadData) => void;
@@ -1149,7 +1149,12 @@ export const ClientDashboardRecap: React.FC<ClientDashboardRecapProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {recentUploads.map((item) => {
-                  const imported = isAlreadyInServer(item.importCategory, item.id);
+                  const imported = isAlreadyInServer(feed, item.importCategory, item.id);
+                  const isMpmInbound =
+                    item.importCategory === 'suratKeluar' &&
+                    isSuratKeluarAddressedToMpm(
+                      (feed.suratKeluar || []).find((sk) => sk.id === item.id)?.tujuan
+                    );
                   return (
                     <tr
                       key={`${feed.clientKey}-${item.importCategory}-${item.id}`}
@@ -1195,7 +1200,8 @@ export const ClientDashboardRecap: React.FC<ClientDashboardRecapProps> = ({
                           )}
                           {imported ? (
                             <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10.5px] font-bold">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Tersalin
+                              <CheckCircle2 className="w-3.5 h-3.5" />{' '}
+                              {isMpmInbound ? 'Tersalin (Surat Masuk)' : 'Tersalin'}
                             </span>
                           ) : (
                             <button
@@ -1203,7 +1209,8 @@ export const ClientDashboardRecap: React.FC<ClientDashboardRecapProps> = ({
                               onClick={() => onImportRecord(feed, item.importCategory, item.id)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10.5px] font-bold cursor-pointer"
                             >
-                              <ArrowDownToLine className="w-3.5 h-3.5" /> Salin
+                              <ArrowDownToLine className="w-3.5 h-3.5" />{' '}
+                              {isMpmInbound ? 'Salin ke Surat Masuk' : 'Salin'}
                             </button>
                           )}
                         </div>
