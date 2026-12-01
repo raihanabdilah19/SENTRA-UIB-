@@ -16,6 +16,7 @@ import {
   KopSuratConfig,
 } from '../types';
 import * as XLSX from 'xlsx';
+import { ensureSharedOrganizationDocs } from './sharedDocuments';
 
 export interface AppStateData {
   users: User[];
@@ -310,7 +311,7 @@ const runLegacyMigrationIfNeeded = (existing: User[]): User[] => {
                   suratMasuk: snap.suratMasuk || [],
                   suratKeluar: snap.suratKeluar || [],
                   bukuAgenda: snap.bukuAgenda || [],
-                  dokumen: snap.dokumen || [],
+                  dokumen: ensureSharedOrganizationDocs(snap.dokumen || [], clean.id),
                   proposalLpj: snap.proposalLpj || [],
                   transaksi: snap.transaksi || [],
                   agenda: snap.agenda || [],
@@ -386,7 +387,7 @@ export const createFreshAccountData = (user: User, allUsers?: User[]): AppStateD
     suratMasuk: [],
     suratKeluar: [],
     bukuAgenda: [],
-    dokumen: [],
+    dokumen: ensureSharedOrganizationDocs([], user?.id),
     proposalLpj: [],
     transaksi: [],
     agenda: [],
@@ -418,7 +419,7 @@ export const loadAccountAppData = (user: User, allUsers?: User[]): AppStateData 
       suratMasuk: parsed.suratMasuk || [],
       suratKeluar: parsed.suratKeluar || [],
       bukuAgenda: parsed.bukuAgenda || [],
-      dokumen: parsed.dokumen || [],
+      dokumen: ensureSharedOrganizationDocs(parsed.dokumen || [], user.id),
       proposalLpj: parsed.proposalLpj || [],
       transaksi: parsed.transaksi || [],
       agenda: parsed.agenda || [],

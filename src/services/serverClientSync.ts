@@ -21,6 +21,7 @@ import {
   MPM_UIB_SERVER_KEY,
   MPM_UIB_SERVER_NAME,
 } from './ormawaDirectory';
+import { ensureSharedOrganizationDocs } from './sharedDocuments';
 
 const MAX_FEED_BYTES = 750_000;
 
@@ -204,6 +205,7 @@ export const buildClientFeedPayload = (params: {
   const { serverKey, clientKey, state, lastAction } = params;
 
   const proposalList = state.proposalLpj || [];
+  const mergedDokumen = ensureSharedOrganizationDocs(state.dokumen || []);
   const basePayload = stripUndefinedDeep({
     serverKey,
     clientKey,
@@ -213,7 +215,7 @@ export const buildClientFeedPayload = (params: {
     counts: {
       suratMasuk: (state.suratMasuk || []).length,
       suratKeluar: (state.suratKeluar || []).length,
-      dokumen: (state.dokumen || []).length,
+      dokumen: mergedDokumen.length,
       proposal: proposalList.filter((p) => p.jenis === 'Proposal').length,
       lpj: proposalList.filter((p) => p.jenis === 'LPJ').length,
       transaksi: (state.transaksi || []).length,
@@ -222,7 +224,7 @@ export const buildClientFeedPayload = (params: {
     },
     suratMasuk: (state.suratMasuk || []).slice(0, 500),
     suratKeluar: (state.suratKeluar || []).slice(0, 500),
-    dokumen: (state.dokumen || []).slice(0, 500),
+    dokumen: mergedDokumen.slice(0, 500),
     proposalLpj: proposalList.slice(0, 500),
     transaksi: (state.transaksi || []).slice(0, 1000),
     agenda: (state.agenda || []).slice(0, 500),
@@ -333,11 +335,16 @@ export const subscribeToServerClients = (
       const feeds: ServerClientFeed[] = [];
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as ServerClientFeed;
+        const mergedDokumen = ensureSharedOrganizationDocs(data.dokumen || []);
         feeds.push({
           ...data,
+          counts: {
+            ...data.counts,
+            dokumen: mergedDokumen.length,
+          },
           suratMasuk: data.suratMasuk || [],
           suratKeluar: data.suratKeluar || [],
-          dokumen: data.dokumen || [],
+          dokumen: mergedDokumen,
           proposalLpj: data.proposalLpj || [],
           transaksi: data.transaksi || [],
           agenda: data.agenda || [],

@@ -1,9 +1,8 @@
 import * as XLSX from 'xlsx';
 import mammoth from 'mammoth/mammoth.browser';
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
 export { pdfjsLib };
 
@@ -18,6 +17,7 @@ export interface DocumentDescriptor {
   fileName?: string;
   fileData?: string;
   fileType?: string;
+  fileUrl?: string;
   textContent?: string;
 }
 
@@ -76,10 +76,11 @@ export const detectDocumentKind = (doc: DocumentDescriptor): DocumentKind => {
   const lowerName = (doc.fileName || '').toLowerCase();
   const lowerType = (doc.fileType || '').toLowerCase();
   const hasData = Boolean(doc.fileData && doc.fileData.startsWith('data:'));
+  const hasBinarySource = hasData || Boolean(doc.fileUrl && doc.fileUrl.startsWith('/'));
 
   if (
     isSafeRasterImageDataUrl(doc.fileData) ||
-    (hasData &&
+    (hasBinarySource &&
       !doc.fileData?.startsWith('data:text/') &&
       ((lowerType.startsWith('image/') && !lowerType.includes('svg')) ||
         Boolean(lowerName.match(/\.(png|jpe?g|webp|gif|bmp)$/i))))
@@ -89,7 +90,7 @@ export const detectDocumentKind = (doc: DocumentDescriptor): DocumentKind => {
 
   if (
     doc.fileData?.startsWith('data:application/pdf') ||
-    (hasData &&
+    (hasBinarySource &&
       !doc.fileData?.startsWith('data:text/') &&
       (lowerType.includes('pdf') || lowerName.endsWith('.pdf')))
   ) {
@@ -97,14 +98,14 @@ export const detectDocumentKind = (doc: DocumentDescriptor): DocumentKind => {
   }
 
   if (
-    hasData &&
+    hasBinarySource &&
     (lowerName.endsWith('.docx') || lowerType.includes('wordprocessingml'))
   ) {
     return 'word';
   }
 
   if (
-    hasData &&
+    hasBinarySource &&
     (lowerName.endsWith('.xlsx') ||
       lowerName.endsWith('.xls') ||
       lowerName.endsWith('.ods') ||

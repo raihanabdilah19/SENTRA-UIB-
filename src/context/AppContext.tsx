@@ -29,6 +29,7 @@ import {
   saveCloudSessionMeta,
   subscribeToAccountCloud,
   syncLegacyLocalAccountsToCloud,
+  syncSharedDocsAcrossAllOfficialAccounts,
   updateAccountCredentialsInCloud,
 } from '../services/cloudAccounts';
 import {
@@ -67,6 +68,13 @@ import {
 } from '../types';
 import { playNotificationChime, sendSimulatedEmail } from '../services/notificationService';
 import { deleteFileBlob, saveFileBlob } from '../services/localBlobStore';
+import {
+  ensureSharedOrganizationDocs,
+  hasLatestSharedDoc,
+  isSharedDocDismissed,
+  markSharedDocDismissed,
+  PEDOMAN_ADMINISTRASI_DOC_ID,
+} from '../services/sharedDocuments';
 
 export type NavTab =
   | 'dashboard'
@@ -256,6 +264,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (localAccounts.length > 0) {
           await syncLegacyLocalAccountsToCloud(localAccounts);
         }
+        void syncSharedDocsAcrossAllOfficialAccounts();
         if (cancelled) return;
         if (isAuthenticated && !cloudSession && state.currentUser.name && state.currentUser.password) {
           const [accountKey, passwordHash, authVerifier] = await Promise.all([
@@ -283,6 +292,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       cancelled = true;
     };
   }, []);
+
+  // Ensure active session's Arsip Organisasi always contains the official Pedoman Administrasi 2026 PDF (unless dismissed)
+  useEffect(() => {
+    if (!isAuthenticated || !state.currentUser.id) return;
+    if (isSharedDocDismissed(state.currentUser.id, PEDOMAN_ADMINISTRASI_DOC_ID)) return;
+    if (hasLatestSharedDoc(state.dokumen)) return;
+
+    setState((prev) => {
+      if (hasLatestSharedDoc(prev.dokumen)) return prev;
+      return {
+        ...prev,
+        dokumen: ensureSharedOrganizationDocs(prev.dokumen, prev.currentUser.id),
+      };
+    });
+  }, [isAuthenticated, state.currentUser.id, state.dokumen]);
 
   // Automatically normalize existing logged-in session so mpm_uib is always Server and all others are always Client -> MPM-UIB
   useEffect(() => {
@@ -1283,6 +1307,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const deleteDokumen = (id: string) => {
     lastClientActionRef.current = `Hapus Arsip Dokumen #${id}`;
+    markSharedDocDismissed(state.currentUser?.id, id);
     void deleteFileBlob(id);
     setState((prev) => ({
       ...prev,
@@ -1580,6 +1605,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setState({
           ...INITIAL_STATE,
           ...incomingData,
+          dokumen: ensureSharedOrganizationDocs(incomingData.dokumen || [], state.currentUser.id),
         });
         showToast('Pemulihan Sukses', 'Database berhasil dipulihkan dari cadangan.', 'success');
         return true;

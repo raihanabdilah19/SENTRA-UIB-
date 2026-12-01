@@ -1,8 +1,13 @@
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
+  query,
   serverTimestamp,
+  updateDoc,
+  where,
   writeBatch,
   Unsubscribe,
 } from 'firebase/firestore';
@@ -15,14 +20,16 @@ import {
   normalizeAccountName,
   normalizeKopSurat,
 } from './storage';
-import { AccountMode, User } from '../types';
+import { AccountMode, DokumenOrganisasiItem, User } from '../types';
 import {
   MPM_UIB_SERVER_CODE,
   MPM_UIB_SERVER_KEY,
   MPM_UIB_SERVER_NAME,
+  ORMAWA_DIRECTORY,
   findOrmawaByAccountKey,
   isMpmServerUsername,
 } from './ormawaDirectory';
+import { ensureSharedOrganizationDocs, hasLatestSharedDoc } from './sharedDocuments';
 
 const ACTIVE_CLOUD_SESSION_KEY = 'sentra_uib_cloud_session_v1';
 const MAX_FIRESTORE_PAYLOAD_BYTES = 850_000;
@@ -350,7 +357,7 @@ export const hydrateStateFromCloudPayload = (
     suratMasuk: safeRemote.suratMasuk || [],
     suratKeluar: safeRemote.suratKeluar || [],
     bukuAgenda: safeRemote.bukuAgenda || [],
-    dokumen: safeRemote.dokumen || [],
+    dokumen: ensureSharedOrganizationDocs(safeRemote.dokumen || [], user?.id),
     proposalLpj: safeRemote.proposalLpj || [],
     transaksi: safeRemote.transaksi || [],
     agenda: safeRemote.agenda || [],
@@ -692,18 +699,23 @@ export const loginAccountFromCloud = async (
     : [...localAccounts, loggedUser];
 
   const hydratedState = hydrateStateFromCloudPayload(remotePayload, loggedUser, mergedAccounts);
+  const sessionMeta: CloudSessionMeta = {
+    accountKey,
+    userId: loggedUser.id,
+    normalizedName,
+    authVerifier,
+    passwordHash,
+  };
+
+  if (!hasLatestSharedDoc(remotePayload?.dokumen) && hasLatestSharedDoc(hydratedState.dokumen)) {
+    void saveAccountStateToCloud(sessionMeta, hydratedState).catch(() => {});
+  }
 
   return {
     ok: true,
     user: loggedUser,
     stateData: hydratedState,
-    sessionMeta: {
-      accountKey,
-      userId: loggedUser.id,
-      normalizedName,
-      authVerifier,
-      passwordHash,
-    },
+    sessionMeta,
   };
 };
 
@@ -898,4 +910,202 @@ export const subscribeToAccountCloud = (
       handleFirestoreError(error, OperationType.GET, docPath);
     }
   );
+};
+
+let sharedDocsSyncPromise: Promise<void> | null = null;
+const SHARED_DOCS_BACKFILL_KEY = 'siaksi_pedoman_2026_backfill_v4';
+
+export const syncSharedDocsAcrossAllOfficialAccounts = async (
+  force = false
+): Promise<void> => {
+  if (!force && typeof window !== 'undefined') {
+    try {
+      if (sessionStorage.getItem(SHARED_DOCS_BACKFILL_KEY) === 'done') {
+        return;
+      }
+    } catch {
+      // Ignore sessionStorage restrictions
+    }
+  }
+  if (sharedDocsSyncPromise) return sharedDocsSyncPromise;
+
+  sharedDocsSyncPromise = (async () => {
+    try {
+      let serverExists = false;
+      try {
+        const serverSnap = await getDoc(doc(db, 'servers', MPM_UIB_SERVER_KEY));
+        serverExists = serverSnap.exists();
+      } catch {
+        serverExists = false;
+      }
+
+      for (const entry of ORMAWA_DIRECTORY) {
+        try {
+          const accountRef = doc(db, 'accounts', entry.accountKey);
+          const secretRef = doc(db, 'accountSecrets', entry.accountKey);
+          const accountSnap = await getDoc(accountRef);
+          let accountExistsNow = accountSnap.exists();
+
+          if (!accountExistsNow) {
+            const officialUser: User = {
+              id: `user-${entry.username}-${entry.accountKey.slice(0, 8)}`,
+              name: entry.username,
+              email: '',
+              password: '',
+              role: 'superadmin',
+              avatar:
+                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+              nim: '',
+              division: entry.instansi,
+              phone: '',
+              lastActive: 'Aktif Sekarang',
+              accountMode: entry.accountMode,
+              serverCode: MPM_UIB_SERVER_CODE,
+              serverKey: MPM_UIB_SERVER_KEY,
+              serverName: MPM_UIB_SERVER_NAME,
+            };
+            const freshData = createFreshAccountData(officialUser, []);
+            const { payload } = sanitizeStatePayloadForCloud(freshData);
+            const batch = writeBatch(db);
+            batch.set(secretRef, {
+              accountKey: entry.accountKey,
+              authVerifier: entry.authVerifier,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            batch.set(accountRef, {
+              accountKey: entry.accountKey,
+              userId: officialUser.id,
+              normalizedName: normalizeAccountName(entry.username),
+              displayName: entry.username,
+              passwordHash: entry.passwordHash,
+              statePayload: payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await batch.commit();
+            accountExistsNow = true;
+          } else {
+            const snapData = accountSnap.data() as Record<string, unknown>;
+            const remotePayload = (snapData.statePayload || {}) as Partial<AppStateData>;
+            if (!hasLatestSharedDoc(remotePayload.dokumen)) {
+              const remoteUser = remotePayload.currentUser;
+              const userForHydration: User = {
+                id: String(snapData.userId || remoteUser?.id || `user-${entry.username}`),
+                name: String(snapData.displayName || remoteUser?.name || entry.username),
+                email: remoteUser?.email || '',
+                password: '',
+                role: remoteUser?.role || 'superadmin',
+                avatar:
+                  remoteUser?.avatar ||
+                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+                nim: remoteUser?.nim || '',
+                division: remoteUser?.division || entry.instansi,
+                phone: remoteUser?.phone || '',
+                lastActive: remoteUser?.lastActive || 'Aktif Sekarang',
+                accountMode: entry.accountMode,
+                serverCode: MPM_UIB_SERVER_CODE,
+                serverKey: MPM_UIB_SERVER_KEY,
+                serverName: MPM_UIB_SERVER_NAME,
+              };
+              const hydrated = hydrateStateFromCloudPayload(remotePayload, userForHydration, []);
+              const { payload } = sanitizeStatePayloadForCloud(hydrated);
+              const batch = writeBatch(db);
+              batch.update(secretRef, {
+                authVerifier: entry.authVerifier,
+                previousAuthVerifier: entry.authVerifier,
+                updatedAt: serverTimestamp(),
+              });
+              batch.update(accountRef, {
+                displayName: String(snapData.displayName || entry.username),
+                passwordHash: String(snapData.passwordHash || entry.passwordHash),
+                statePayload: payload,
+                updatedAt: serverTimestamp(),
+              });
+              await batch.commit();
+            }
+          }
+
+          // If this is a client account with an active Server feed lacking the Pedoman doc, update that feed too
+          if (entry.accountMode === 'client' && serverExists && accountExistsNow) {
+            const feedRef = doc(db, 'servers', MPM_UIB_SERVER_KEY, 'clients', entry.accountKey);
+            const feedSnap = await getDoc(feedRef);
+            if (feedSnap.exists()) {
+              const feedData = feedSnap.data() as Record<string, unknown>;
+              const currentFeedDocs = Array.isArray(feedData.dokumen)
+                ? (feedData.dokumen as DokumenOrganisasiItem[])
+                : [];
+              if (!hasLatestSharedDoc(currentFeedDocs)) {
+                const mergedDocs = ensureSharedOrganizationDocs(currentFeedDocs).slice(0, 500);
+                const existingCounts =
+                  typeof feedData.counts === 'object' && feedData.counts !== null
+                    ? (feedData.counts as Record<string, unknown>)
+                    : {};
+                await updateDoc(feedRef, {
+                  dokumen: mergedDocs,
+                  counts: {
+                    ...existingCounts,
+                    dokumen: mergedDocs.length,
+                  },
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          }
+        } catch {
+          // Skip individual account if rules/authVerifier differ (e.g., user changed password);
+          // client-side hydration still guarantees immediate visibility upon login.
+        }
+      }
+
+      if (serverExists) {
+        try {
+          const clientsQuery = query(
+            collection(db, 'servers', MPM_UIB_SERVER_KEY, 'clients'),
+            where('serverKey', '==', MPM_UIB_SERVER_KEY)
+          );
+          const clientsSnap = await getDocs(clientsQuery);
+          for (const clientDoc of clientsSnap.docs) {
+            try {
+              const feedData = clientDoc.data() as Record<string, unknown>;
+              const currentFeedDocs = Array.isArray(feedData.dokumen)
+                ? (feedData.dokumen as DokumenOrganisasiItem[])
+                : [];
+              if (!hasLatestSharedDoc(currentFeedDocs)) {
+                const mergedDocs = ensureSharedOrganizationDocs(currentFeedDocs).slice(0, 500);
+                const existingCounts =
+                  typeof feedData.counts === 'object' && feedData.counts !== null
+                    ? (feedData.counts as Record<string, unknown>)
+                    : {};
+                await updateDoc(clientDoc.ref, {
+                  dokumen: mergedDocs,
+                  counts: {
+                    ...existingCounts,
+                    dokumen: mergedDocs.length,
+                  },
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            } catch {
+              // Skip individual custom client feed if rules reject
+            }
+          }
+        } catch {
+          // Ignore server clients sweep failure
+        }
+      }
+
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem(SHARED_DOCS_BACKFILL_KEY, 'done');
+        } catch {
+          // Ignore
+        }
+      }
+    } finally {
+      sharedDocsSyncPromise = null;
+    }
+  })();
+
+  return sharedDocsSyncPromise;
 };

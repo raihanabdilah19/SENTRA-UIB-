@@ -39,6 +39,8 @@ import {
 import { ClientDashboardRecap } from '../components/ClientDashboardRecap';
 import { DocumentContentViewer } from '../components/DocumentContentViewer';
 import { formatRupiah } from '../services/storage';
+import { getFileBlob } from '../services/localBlobStore';
+import { PEDOMAN_ADMINISTRASI_DOC } from '../services/sharedDocuments';
 import { ServerClientFeed } from '../types';
 
 type CategoryTab =
@@ -155,20 +157,48 @@ export const ServerMonitorView: React.FC = () => {
     }
   };
 
-  const handleDownloadUpload = (item: PreviewUploadData) => {
+  const handleDownloadUpload = async (item: PreviewUploadData) => {
     const targetName =
       item.fileName ||
       `${item.moduleLabel.replace(/\s+/g, '_')}_${item.title.replace(/[/\\?%*:|"<>]/g, '_')}.txt`;
 
-    if (item.fileData && (isSafeRasterImageDataUrl(item.fileData) || isSafePdfDataUrl(item.fileData) || item.fileData.startsWith('data:'))) {
+    const effectiveFileData = item.fileData || (await getFileBlob(item.id)) || '';
+
+    if (
+      effectiveFileData &&
+      (isSafeRasterImageDataUrl(effectiveFileData) ||
+        isSafePdfDataUrl(effectiveFileData) ||
+        effectiveFileData.startsWith('data:'))
+    ) {
       const link = document.createElement('a');
-      link.href = item.fileData;
+      link.href = effectiveFileData;
       link.download = targetName;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       showToast('Unduhan Berhasil', `Berkas "${targetName}" dari ${item.feed.clientName} berhasil diunduh.`, 'success');
       return;
+    }
+
+    if (item.externalUrl && item.externalUrl.startsWith('/')) {
+      try {
+        const resp = await fetch(item.externalUrl);
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = targetName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast('Unduhan Berhasil', `Berkas "${targetName}" dari ${item.feed.clientName} berhasil diunduh.`, 'success');
+          return;
+        }
+      } catch (err) {
+        console.warn('Static asset download fallback:', err);
+      }
     }
 
     const summaryLines = [
@@ -245,7 +275,7 @@ export const ServerMonitorView: React.FC = () => {
             counts: {
               suratMasuk: 0,
               suratKeluar: 0,
-              dokumen: 0,
+              dokumen: 1,
               proposal: 0,
               lpj: 0,
               transaksi: 0,
@@ -254,7 +284,7 @@ export const ServerMonitorView: React.FC = () => {
             },
             suratMasuk: [],
             suratKeluar: [],
-            dokumen: [],
+            dokumen: [PEDOMAN_ADMINISTRASI_DOC],
             proposalLpj: [],
             transaksi: [],
             agenda: [],
@@ -262,7 +292,7 @@ export const ServerMonitorView: React.FC = () => {
           },
           username: ormawa.username,
           hasSyncedData: false,
-          totalItems: 0,
+          totalItems: 1,
         });
       }
     });
@@ -294,9 +324,14 @@ export const ServerMonitorView: React.FC = () => {
   }, [selectedClientKey, visibleDirectoryEntries, allClientDirectoryEntries]);
 
   const filteredFeeds = useMemo(() => {
-    if (selectedClientKey === 'ALL') return serverClients;
-    return serverClients.filter((f) => f.clientKey === selectedClientKey);
-  }, [serverClients, selectedClientKey]);
+    if (selectedClientKey === 'ALL') {
+      return clientScope === 'all'
+        ? allClientDirectoryEntries.map((e) => e.feed)
+        : serverClients;
+    }
+    const match = allClientDirectoryEntries.find((e) => e.feed.clientKey === selectedClientKey);
+    return match ? [match.feed] : [];
+  }, [serverClients, allClientDirectoryEntries, clientScope, selectedClientKey]);
 
   const totals = useMemo(() => {
     return serverClients.reduce(
@@ -599,7 +634,9 @@ export const ServerMonitorView: React.FC = () => {
   };
 
   const renderPreviewContent = (item: PreviewUploadData) => {
-    const hasFileOrText = Boolean(item.fileData || item.textContent || item.fileName);
+    const hasFileOrText = Boolean(
+      item.fileData || item.textContent || item.fileName || item.externalUrl
+    );
 
     return (
       <div className="space-y-4 text-xs">
@@ -1677,7 +1714,7 @@ export const ServerMonitorView: React.FC = () => {
 
             <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex flex-wrap items-center gap-2">
-                {(previewItem.fileData || previewItem.fileName || previewItem.textContent) && (
+                {(previewItem.fileData || previewItem.fileName || previewItem.textContent || previewItem.externalUrl) && (
                   <button
                     type="button"
                     onClick={() => handleDownloadUpload(previewItem)}

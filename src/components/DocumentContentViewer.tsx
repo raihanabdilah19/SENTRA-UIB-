@@ -17,6 +17,7 @@ import {
   decodeTextDataUrl,
   detectDocumentKind,
   DocumentDescriptor,
+  extractPdfTextFromBytes,
   ParsedSheet,
   parseDocxFromBytes,
   parseSpreadsheetFromBytes,
@@ -272,7 +273,7 @@ const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
 
         setNumPages(pdf.numPages);
         setRenderedPages(0);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = pdf.numPages > 15 ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2);
 
         for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
           if (cancelled) break;
@@ -302,6 +303,7 @@ const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
             viewport,
             transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
           }).promise;
+          page.cleanup();
 
           pageWrapper.appendChild(canvas);
           if (!cancelled && containerRef.current) {
@@ -316,7 +318,7 @@ const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
       } catch (err) {
         if (!cancelled) {
           console.warn('PDF.js render warning:', err);
-          setErrorMsg('Pratinjau kanvas PDF gagal dimuat.');
+          setErrorMsg('Pratinjau halaman PDF mengalami kendala saat memuat.');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -334,24 +336,28 @@ const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
   }, [fileData, zoom]);
 
   if (errorMsg) {
-    if (blobUrl) {
-      return (
-        <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
-          <iframe
-            src={blobUrl}
-            title="Pratinjau PDF"
-            className={`w-full ${maxHeightClass} min-h-[420px] border-0 bg-white`}
-          />
+    return (
+      <div className="space-y-3">
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          {blobUrl && (
+            <a
+              href={blobUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs"
+            >
+              <ExternalLink className="w-3.5 h-3.5" /> Buka PDF Penuh di Tab Baru
+            </a>
+          )}
         </div>
-      );
-    }
-    if (fallbackText) {
-      return (
-        <pre className="font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800">
-          {fallbackText}
-        </pre>
-      );
-    }
+        {fallbackText && (
+          <pre className="font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800">
+            {fallbackText}
+          </pre>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -391,6 +397,8 @@ const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
   );
 };
 
+const staticAssetDataUrlCache = new Map<string, string>();
+
 export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
   doc,
   maxHeightClass = 'max-h-[540px]',
@@ -398,7 +406,14 @@ export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
   onDownload,
 }) => {
   const heightConstraintClass = fullContent ? '' : `overflow-y-auto ${maxHeightClass}`;
-  const [hydratedBlob, setHydratedBlob] = useState<string>('');
+  const [hydratedBlob, setHydratedBlob] = useState<string>(() =>
+    !doc.fileData && doc.fileUrl && staticAssetDataUrlCache.has(doc.fileUrl)
+      ? staticAssetDataUrlCache.get(doc.fileUrl) || ''
+      : ''
+  );
+  const [isHydratingFile, setIsHydratingFile] = useState<boolean>(false);
+  const [extractedPdfText, setExtractedPdfText] = useState<string>('');
+  const [isExtractingPdfText, setIsExtractingPdfText] = useState<boolean>(false);
   const effectiveFileData = doc.fileData || hydratedBlob || '';
   const effectiveDoc = useMemo(
     () => ({ ...doc, fileData: effectiveFileData }),
@@ -407,18 +422,71 @@ export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    setHydratedBlob('');
-    if (!doc.fileData && doc.id) {
-      getFileBlob(doc.id).then((blobData) => {
-        if (!cancelled && blobData) {
-          setHydratedBlob(blobData);
-        }
-      });
+    setExtractedPdfText('');
+
+    if (doc.fileData) {
+      setHydratedBlob('');
+      setIsHydratingFile(false);
+      return;
     }
+
+    if (doc.fileUrl && staticAssetDataUrlCache.has(doc.fileUrl)) {
+      setHydratedBlob(staticAssetDataUrlCache.get(doc.fileUrl) || '');
+      setIsHydratingFile(false);
+      return;
+    }
+
+    setHydratedBlob('');
+
+    const hydrateBinarySource = async () => {
+      const needsFetch = Boolean(doc.id) || Boolean(doc.fileUrl && doc.fileUrl.startsWith('/'));
+      if (!needsFetch) {
+        setIsHydratingFile(false);
+        return;
+      }
+
+      setIsHydratingFile(true);
+      try {
+        if (doc.id) {
+          const blobData = await getFileBlob(doc.id);
+          if (!cancelled && blobData) {
+            setHydratedBlob(blobData);
+            setIsHydratingFile(false);
+            return;
+          }
+        }
+
+        if (doc.fileUrl && doc.fileUrl.startsWith('/')) {
+          const resp = await fetch(doc.fileUrl);
+          if (resp.ok) {
+            const fileBlob = await resp.blob();
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(fileBlob);
+            });
+            if (dataUrl) {
+              staticAssetDataUrlCache.set(doc.fileUrl, dataUrl);
+              if (!cancelled) {
+                setHydratedBlob(dataUrl);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('File hydration warning:', err);
+      } finally {
+        if (!cancelled) setIsHydratingFile(false);
+      }
+    };
+
+    void hydrateBinarySource();
     return () => {
       cancelled = true;
     };
-  }, [doc.id, doc.fileData]);
+  }, [doc.id, doc.fileData, doc.fileUrl]);
 
   const kind = useMemo(() => detectDocumentKind(effectiveDoc), [effectiveDoc]);
   const [pdfZoom, setPdfZoom] = useState(1);
@@ -439,6 +507,39 @@ export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
     setDocxMode('formatted');
     setOfficeError(null);
   }, [doc.id, doc.fileName, effectiveFileData]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (
+      kind !== 'pdf' ||
+      pdfViewMode !== 'text' ||
+      !effectiveFileData ||
+      extractedPdfText
+    ) {
+      return;
+    }
+
+    const bytes = dataUrlToUint8Array(effectiveFileData);
+    if (!bytes) return;
+
+    setIsExtractingPdfText(true);
+    extractPdfTextFromBytes(bytes, Infinity)
+      .then((res) => {
+        if (!cancelled && res.text) {
+          setExtractedPdfText(res.text);
+        }
+      })
+      .catch((err) => {
+        console.warn('Lazy PDF text extraction warning:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsExtractingPdfText(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, pdfViewMode, effectiveFileData, extractedPdfText]);
 
   useEffect(() => {
     let cancelled = false;
@@ -503,6 +604,15 @@ export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
     }
   };
 
+  if (isHydratingFile && !effectiveFileData) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-14 rounded-2xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500">
+        <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+        <span>Memuat isi dokumen lengkap...</span>
+      </div>
+    );
+  }
+
   // 1. Image Viewer
   if (kind === 'image' && effectiveFileData) {
     return (
@@ -526,6 +636,7 @@ export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
 
   // 2. PDF Viewer
   if (kind === 'pdf' && effectiveFileData) {
+    const pdfTextToShow = extractedPdfText || doc.textContent || '';
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
@@ -535,7 +646,7 @@ export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {doc.textContent && (
+            {(doc.textContent || effectiveFileData) && (
               <div className="inline-flex rounded-lg bg-slate-200/80 dark:bg-slate-900 p-0.5 text-[10.5px] font-bold">
                 <button
                   type="button"
@@ -588,19 +699,26 @@ export const DocumentContentViewer: React.FC<DocumentContentViewerProps> = ({
           </div>
         </div>
 
-        {pdfViewMode === 'text' && doc.textContent ? (
-          <div className={`bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 ${heightConstraintClass}`}>
-            <pre className="font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed select-text">
-              {doc.textContent}
-            </pre>
-          </div>
+        {pdfViewMode === 'text' ? (
+          isExtractingPdfText && !pdfTextToShow ? (
+            <div className="flex items-center justify-center gap-2 py-12 rounded-2xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+              <span>Mengekstrak teks seluruh halaman PDF...</span>
+            </div>
+          ) : (
+            <div className={`bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 ${heightConstraintClass}`}>
+              <pre className="font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed select-text">
+                {pdfTextToShow || 'Tidak ada teks yang dapat diekstrak dari PDF ini.'}
+              </pre>
+            </div>
+          )
         ) : (
           <PdfCanvasRenderer
             fileData={effectiveFileData}
             zoom={pdfZoom}
             maxHeightClass={maxHeightClass}
             fullContent={fullContent}
-            fallbackText={doc.textContent}
+            fallbackText={pdfTextToShow}
           />
         )}
       </div>

@@ -41,7 +41,7 @@ export async function checkForAppUpdate(): Promise<void> {
   }
 }
 
-export function startAutoUpdateWatcher(intervalMs = 60_000): () => void {
+export function startAutoUpdateWatcher(intervalMs = 15_000): () => void {
   if (typeof window === 'undefined') return () => {};
 
   const handleVisibilityOrFocus = () => {

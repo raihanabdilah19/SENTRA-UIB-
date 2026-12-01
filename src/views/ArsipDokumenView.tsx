@@ -128,24 +128,46 @@ export const ArsipDokumenView: React.FC = () => {
       link.click();
       document.body.removeChild(link);
       showToast('Download Berhasil', `Berkas ${targetFileName} berhasil diunduh.`, 'success');
-    } else {
-      const content =
-        doc.textContent ||
-        `ARSIP DOKUMEN RESMI ORGANISASI\n\nJudul: ${doc.judul}\nTanggal Unggah: ${doc.tanggalUpload}\nDiupload Oleh: ${doc.diuploadOleh || 'Pengurus'}`;
-      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      const downloadName = targetFileName.endsWith('.pdf')
-        ? targetFileName.replace('.pdf', '.txt')
-        : targetFileName;
-      link.download = downloadName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      showToast('Download Berhasil', `Berkas ${downloadName} berhasil diunduh.`, 'success');
+      return;
     }
+
+    if (doc.fileUrl && doc.fileUrl.startsWith('/')) {
+      try {
+        const resp = await fetch(doc.fileUrl);
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = targetFileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast('Download Berhasil', `Berkas ${targetFileName} berhasil diunduh.`, 'success');
+          return;
+        }
+      } catch (err) {
+        console.warn('Static asset download fallback:', err);
+      }
+    }
+
+    const content =
+      doc.textContent ||
+      `ARSIP DOKUMEN RESMI ORGANISASI\n\nJudul: ${doc.judul}\nTanggal Unggah: ${doc.tanggalUpload}\nDiupload Oleh: ${doc.diuploadOleh || 'Pengurus'}`;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const downloadName = targetFileName.endsWith('.pdf')
+      ? targetFileName.replace('.pdf', '.txt')
+      : targetFileName;
+    link.download = downloadName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('Download Berhasil', `Berkas ${downloadName} berhasil diunduh.`, 'success');
   };
 
   const handleConfirmDelete = () => {
