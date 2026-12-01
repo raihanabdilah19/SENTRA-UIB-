@@ -66,6 +66,7 @@ import {
   KopSuratConfig,
 } from '../types';
 import { playNotificationChime, sendSimulatedEmail } from '../services/notificationService';
+import { deleteFileBlob, saveFileBlob } from '../services/localBlobStore';
 
 export type NavTab =
   | 'dashboard'
@@ -359,15 +360,35 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         localAccounts,
         (remoteState) => {
           isApplyingRemoteRef.current = true;
-          saveAccountAppData(activeUserSnapshot.id, remoteState);
-          setState((prev) => ({
-            ...remoteState,
-            currentUser: {
-              ...remoteState.currentUser,
-              password: prev.currentUser.password || remoteState.currentUser.password,
-            },
-            users: prev.users,
-          }));
+          setState((prev) => {
+            const mergeAttachments = <T extends { id: string; fileData?: string }>(
+              remoteList: T[],
+              prevList: T[]
+            ): T[] => {
+              if (!prevList.length) return remoteList;
+              const prevById = new Map(prevList.map((item) => [item.id, item]));
+              return remoteList.map((item) => {
+                if (item.fileData) return item;
+                const localItem = prevById.get(item.id);
+                return localItem?.fileData ? { ...item, fileData: localItem.fileData } : item;
+              });
+            };
+
+            const mergedState: AppStateData = {
+              ...remoteState,
+              dokumen: mergeAttachments(remoteState.dokumen || [], prev.dokumen || []),
+              proposalLpj: mergeAttachments(remoteState.proposalLpj || [], prev.proposalLpj || []),
+              suratMasuk: mergeAttachments(remoteState.suratMasuk || [], prev.suratMasuk || []),
+              suratKeluar: mergeAttachments(remoteState.suratKeluar || [], prev.suratKeluar || []),
+              currentUser: {
+                ...remoteState.currentUser,
+                password: prev.currentUser.password || remoteState.currentUser.password,
+              },
+              users: prev.users,
+            };
+            saveAccountAppData(activeUserSnapshot.id, mergedState);
+            return mergedState;
+          });
           setTimeout(() => {
             isApplyingRemoteRef.current = false;
           }, 50);
@@ -991,7 +1012,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           keterangan: ketNote,
           fileUrl: sk.fileUrl,
           fileName: sk.fileName,
+          fileData: sk.fileData,
+          fileType: sk.fileType,
+          textContent: sk.textContent,
+          ukuranFile: sk.ukuranFile,
         };
+        if (sk.fileData) {
+          void saveFileBlob(convertedId, sk.fileData);
+        }
 
         const agendaRowId = `bag-from-${(feed.clientKey || 'client').slice(0, 8)}-${sk.id}`;
 
@@ -1039,6 +1067,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
     }
 
+    if ('fileData' in target && typeof (target as { fileData?: string }).fileData === 'string' && (target as { fileData?: string }).fileData) {
+      void saveFileBlob(target.id, (target as { fileData?: string }).fileData!);
+    }
+
     setState((prev) => {
       const existingList = (prev[category] || []) as Array<{ id: string }>;
       if (existingList.some((x) => x.id === target.id)) {
@@ -1073,6 +1105,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ...item,
       id: 'sm-' + Date.now(),
     };
+    if (newItem.fileData) {
+      void saveFileBlob(newItem.id, newItem.fileData);
+    }
     const newAgendaRow: BukuAgendaSuratRow = {
       id: 'bag-' + Date.now(),
       no: state.bukuAgenda.length + 1,
@@ -1101,6 +1136,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const updateSuratMasuk = (id: string, patch: Partial<SuratMasukItem>) => {
     lastClientActionRef.current = `Pembaruan Surat Masuk #${id}`;
+    if (patch.fileData) {
+      void saveFileBlob(id, patch.fileData);
+    }
     setState((prev) => ({
       ...prev,
       suratMasuk: prev.suratMasuk.map((s) => (s.id === id ? { ...s, ...patch } : s)),
@@ -1111,6 +1149,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const deleteSuratMasuk = (id: string) => {
     lastClientActionRef.current = `Hapus Surat Masuk #${id}`;
+    void deleteFileBlob(id);
     setState((prev) => ({
       ...prev,
       suratMasuk: prev.suratMasuk.filter((s) => s.id !== id),
@@ -1128,6 +1167,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       tanggalSurat: item.tanggalSurat || item.tanggalKirim,
       keterangan: item.keterangan || (item.penandatangan ? `TTD: ${item.penandatangan}` : '-'),
     };
+    if (newItem.fileData) {
+      void saveFileBlob(newItem.id, newItem.fileData);
+    }
     const newAgendaRow: BukuAgendaSuratRow = {
       id: 'bag-' + Date.now(),
       no: state.bukuAgenda.length + 1,
@@ -1156,6 +1198,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const updateSuratKeluar = (id: string, patch: Partial<SuratKeluarItem>) => {
     lastClientActionRef.current = `Pembaruan Surat Keluar #${id}`;
+    if (patch.fileData) {
+      void saveFileBlob(id, patch.fileData);
+    }
     setState((prev) => ({
       ...prev,
       suratKeluar: prev.suratKeluar.map((s) => (s.id === id ? { ...s, ...patch } : s)),
@@ -1165,6 +1210,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const deleteSuratKeluar = (id: string) => {
     lastClientActionRef.current = `Hapus Surat Keluar #${id}`;
+    void deleteFileBlob(id);
     setState((prev) => ({
       ...prev,
       suratKeluar: prev.suratKeluar.filter((s) => s.id !== id),
@@ -1218,6 +1264,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ukuranFile: item.ukuranFile || '1.0 MB',
       tahun: item.tahun || (item.tanggalUpload ? item.tanggalUpload.split('-')[0] : new Date().getFullYear().toString()),
     };
+    if (newItem.fileData) {
+      void saveFileBlob(newItem.id, newItem.fileData);
+    }
     setState((prev) => ({
       ...prev,
       dokumen: [newItem, ...prev.dokumen],
@@ -1234,6 +1283,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const deleteDokumen = (id: string) => {
     lastClientActionRef.current = `Hapus Arsip Dokumen #${id}`;
+    void deleteFileBlob(id);
     setState((prev) => ({
       ...prev,
       dokumen: prev.dokumen.filter((d) => d.id !== id),
@@ -1249,6 +1299,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       id: 'prop-' + Date.now(),
       tanggalDiajukan: item.tanggalDiajukan || new Date().toISOString().split('T')[0],
     };
+    if (newItem.fileData) {
+      void saveFileBlob(newItem.id, newItem.fileData);
+    }
     setState((prev) => ({
       ...prev,
       proposalLpj: [newItem, ...prev.proposalLpj],
@@ -1275,6 +1328,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const deleteProposalLpj = (id: string) => {
     lastClientActionRef.current = `Hapus Proposal/LPJ #${id}`;
+    void deleteFileBlob(id);
     setState((prev) => ({
       ...prev,
       proposalLpj: prev.proposalLpj.filter((p) => p.id !== id),

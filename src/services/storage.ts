@@ -440,12 +440,42 @@ export const loadAccountAppData = (user: User, allUsers?: User[]): AppStateData 
 
 export const saveAccountAppData = (userId: string, data: AppStateData): void => {
   if (!userId || userId === 'user-empty' || userId === 'user-admin') return;
+  const key = `${ACCOUNT_DATA_PREFIX}${userId}`;
   try {
     const payload: AppStateData = {
       ...data,
       users: [], // Stored separately in ACCOUNTS_STORAGE_KEY
     };
-    safeSetItem(`${ACCOUNT_DATA_PREFIX}${userId}`, JSON.stringify(payload));
+    const serialized = JSON.stringify(payload);
+    memoryStorageFallback[key] = serialized;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(key, serialized);
+      } catch {
+        // Retry without large binary fileData so metadata + textContent always persist in localStorage
+        // (full binary blobs are stored in IndexedDB localBlobStore)
+        const compactPayload: AppStateData = {
+          ...payload,
+          dokumen: payload.dokumen.map((d) =>
+            d.fileData && d.fileData.length > 50_000 ? { ...d, fileData: '' } : d
+          ),
+          proposalLpj: payload.proposalLpj.map((p) =>
+            p.fileData && p.fileData.length > 50_000 ? { ...p, fileData: '' } : p
+          ),
+          suratMasuk: payload.suratMasuk.map((s) =>
+            s.fileData && s.fileData.length > 50_000 ? { ...s, fileData: '' } : s
+          ),
+          suratKeluar: payload.suratKeluar.map((s) =>
+            s.fileData && s.fileData.length > 50_000 ? { ...s, fileData: '' } : s
+          ),
+        };
+        try {
+          localStorage.setItem(key, JSON.stringify(compactPayload));
+        } catch (err2) {
+          console.warn('localStorage compact write failed:', err2);
+        }
+      }
+    }
   } catch (err) {
     console.error('Failed to save account data:', err);
   }

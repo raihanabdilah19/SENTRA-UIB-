@@ -243,6 +243,22 @@ export const buildClientFeedPayload = (params: {
     stripOldestFirst(basePayload.dokumen as Array<{ fileData?: string }>);
     stripOldestFirst(basePayload.proposalLpj as Array<{ fileData?: string }>);
     stripOldestFirst(basePayload.suratMasuk as Array<{ fileData?: string }>);
+    stripOldestFirst(basePayload.suratKeluar as Array<{ fileData?: string }>);
+
+    const trimTextOldestFirst = (arr: Array<{ textContent?: string }>) => {
+      for (let i = arr.length - 1; i >= 0 && byteSize() > MAX_FEED_BYTES; i--) {
+        if (arr[i]?.textContent && arr[i].textContent!.length > 50_000) {
+          arr[i] = { ...arr[i], textContent: arr[i].textContent!.slice(0, 50_000) };
+        }
+      }
+    };
+
+    if (byteSize() > MAX_FEED_BYTES) {
+      trimTextOldestFirst(basePayload.dokumen as Array<{ textContent?: string }>);
+      trimTextOldestFirst(basePayload.proposalLpj as Array<{ textContent?: string }>);
+      trimTextOldestFirst(basePayload.suratMasuk as Array<{ textContent?: string }>);
+      trimTextOldestFirst(basePayload.suratKeluar as Array<{ textContent?: string }>);
+    }
   }
 
   return basePayload;

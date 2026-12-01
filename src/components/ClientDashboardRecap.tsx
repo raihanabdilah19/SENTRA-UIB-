@@ -419,6 +419,7 @@ export const ClientDashboardRecap: React.FC<ClientDashboardRecapProps> = ({
         fileName: s.fileName,
         fileData: s.fileData,
         fileType: s.fileType,
+        textContent: s.textContent,
         externalUrl: s.fileUrl,
         details: [
           { label: 'Nomor Surat', value: s.nomorSurat || '-' },
@@ -440,6 +441,9 @@ export const ClientDashboardRecap: React.FC<ClientDashboardRecapProps> = ({
         subtitle: `Tujuan: ${s.tujuan || '-'} · No: ${s.nomorSurat || '-'}`,
         date: s.tanggalSurat || s.tanggalKirim || '-',
         fileName: s.fileName,
+        fileData: s.fileData,
+        fileType: s.fileType,
+        textContent: s.textContent,
         externalUrl: s.fileUrl,
         details: [
           { label: 'Nomor Surat', value: s.nomorSurat || '-' },

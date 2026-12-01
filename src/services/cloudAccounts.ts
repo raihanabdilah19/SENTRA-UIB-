@@ -264,18 +264,67 @@ export const sanitizeStatePayloadForCloud = (
 
   if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
     trimmedLargeAttachments = true;
-    payload = {
-      ...payload,
-      dokumen: payload.dokumen.map((d) =>
-        d.fileData && d.fileData.length > 50_000 ? { ...d, fileData: '' } : d
-      ),
-      proposalLpj: payload.proposalLpj.map((p) =>
-        p.fileData && p.fileData.length > 50_000 ? { ...p, fileData: '' } : p
-      ),
-      suratMasuk: payload.suratMasuk.map((s) =>
-        s.fileData && s.fileData.length > 50_000 ? { ...s, fileData: '' } : s
-      ),
+    const nextDokumen = [...payload.dokumen];
+    for (let i = nextDokumen.length - 1; i >= 0 && byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES; i--) {
+      if (nextDokumen[i]?.fileData && nextDokumen[i].fileData!.length > 50_000) {
+        nextDokumen[i] = { ...nextDokumen[i], fileData: '' };
+        payload = { ...payload, dokumen: nextDokumen };
+      }
+    }
+
+    if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
+      const nextProposal = [...payload.proposalLpj];
+      for (let i = nextProposal.length - 1; i >= 0 && byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES; i--) {
+        if (nextProposal[i]?.fileData && nextProposal[i].fileData!.length > 50_000) {
+          nextProposal[i] = { ...nextProposal[i], fileData: '' };
+          payload = { ...payload, proposalLpj: nextProposal };
+        }
+      }
+    }
+
+    if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
+      const nextSuratMasuk = [...payload.suratMasuk];
+      for (let i = nextSuratMasuk.length - 1; i >= 0 && byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES; i--) {
+        if (nextSuratMasuk[i]?.fileData && nextSuratMasuk[i].fileData!.length > 50_000) {
+          nextSuratMasuk[i] = { ...nextSuratMasuk[i], fileData: '' };
+          payload = { ...payload, suratMasuk: nextSuratMasuk };
+        }
+      }
+    }
+
+    if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
+      const nextSuratKeluar = [...payload.suratKeluar];
+      for (let i = nextSuratKeluar.length - 1; i >= 0 && byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES; i--) {
+        if (nextSuratKeluar[i]?.fileData && nextSuratKeluar[i].fileData!.length > 50_000) {
+          nextSuratKeluar[i] = { ...nextSuratKeluar[i], fileData: '' };
+          payload = { ...payload, suratKeluar: nextSuratKeluar };
+        }
+      }
+    }
+
+    // As a final safeguard if huge extracted textContent pushes payload past Firestore's 1MB limit
+    const trimOversizedText = <T extends { textContent?: string }>(arr: T[]): T[] => {
+      const next = [...arr];
+      for (let i = next.length - 1; i >= 0 && byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES; i--) {
+        if (next[i]?.textContent && next[i].textContent!.length > 60_000) {
+          next[i] = { ...next[i], textContent: next[i].textContent!.slice(0, 60_000) };
+        }
+      }
+      return next;
     };
+
+    if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
+      payload = { ...payload, dokumen: trimOversizedText(payload.dokumen) };
+    }
+    if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
+      payload = { ...payload, proposalLpj: trimOversizedText(payload.proposalLpj) };
+    }
+    if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
+      payload = { ...payload, suratMasuk: trimOversizedText(payload.suratMasuk) };
+    }
+    if (byteSize() > MAX_FIRESTORE_PAYLOAD_BYTES) {
+      payload = { ...payload, suratKeluar: trimOversizedText(payload.suratKeluar) };
+    }
   }
 
   return { payload, trimmedLargeAttachments };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileSpreadsheet,
   Search,
@@ -10,11 +10,15 @@ import {
   FileText,
   AlertTriangle,
   Printer,
+  Maximize2,
+  Paperclip,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { LetterStatus, SuratMasukItem } from '../types';
 import { exportSuratMasukToExcel, exportSuratMasukToCSV } from '../services/storage';
 import { PrintA4SuratMasukModal } from '../components/modals/PrintA4SuratMasukModal';
+import { DocumentContentViewer } from '../components/DocumentContentViewer';
+import { getFileBlob } from '../services/localBlobStore';
 
 export const SuratMasukView: React.FC = () => {
   const {
@@ -27,22 +31,88 @@ export const SuratMasukView: React.FC = () => {
   } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [focusedLetterId, setFocusedLetterId] = useState<string | null>(null);
   const [selectedLetter, setSelectedLetter] = useState<SuratMasukItem | null>(null);
   const [itemToDelete, setItemToDelete] = useState<SuratMasukItem | null>(null);
   const [isPrintA4Open, setIsPrintA4Open] = useState(false);
 
-  const filteredLetters = state.suratMasuk.filter((item) => {
+  const filteredLetters = useMemo(() => {
     const q = searchTerm.toLowerCase();
-    return (
-      item.nomorSurat.toLowerCase().includes(q) ||
-      item.pengirim.toLowerCase().includes(q) ||
-      item.perihal.toLowerCase().includes(q) ||
-      (item.keterangan || '').toLowerCase().includes(q) ||
-      (item.tanggalAcara || '').toLowerCase().includes(q) ||
-      (item.tanggalTerima || '').includes(q) ||
-      (item.tanggalSurat || '').includes(q)
-    );
-  });
+    return state.suratMasuk.filter((item) => {
+      return (
+        item.nomorSurat.toLowerCase().includes(q) ||
+        item.pengirim.toLowerCase().includes(q) ||
+        item.perihal.toLowerCase().includes(q) ||
+        (item.keterangan || '').toLowerCase().includes(q) ||
+        (item.tanggalAcara || '').toLowerCase().includes(q) ||
+        (item.tanggalTerima || '').includes(q) ||
+        (item.tanggalSurat || '').includes(q) ||
+        (item.fileName || '').toLowerCase().includes(q) ||
+        (item.textContent || '').toLowerCase().includes(q)
+      );
+    });
+  }, [state.suratMasuk, searchTerm]);
+
+  const prevTopIdRef = useRef<string | null>(state.suratMasuk[0]?.id ?? null);
+  const prevLenRef = useRef<number>(state.suratMasuk.length);
+
+  useEffect(() => {
+    const topId = state.suratMasuk[0]?.id ?? null;
+    if (state.suratMasuk.length > prevLenRef.current && topId && topId !== prevTopIdRef.current) {
+      setFocusedLetterId(topId);
+    }
+    prevTopIdRef.current = topId;
+    prevLenRef.current = state.suratMasuk.length;
+  }, [state.suratMasuk]);
+
+  useEffect(() => {
+    if (filteredLetters.length === 0) {
+      setFocusedLetterId(null);
+      return;
+    }
+    if (!focusedLetterId || !filteredLetters.some((item) => item.id === focusedLetterId)) {
+      const firstWithFile = filteredLetters.find((item) => item.fileData || item.fileName || item.textContent);
+      setFocusedLetterId((firstWithFile || filteredLetters[0]).id);
+    }
+  }, [filteredLetters, focusedLetterId]);
+
+  const activeLetter = useMemo(
+    () => filteredLetters.find((item) => item.id === focusedLetterId) || filteredLetters[0] || null,
+    [filteredLetters, focusedLetterId]
+  );
+
+  const handleDownloadAttachment = async (letter: SuratMasukItem) => {
+    const targetFileName =
+      letter.fileName || `Surat_Masuk_${(letter.nomorSurat || letter.id).replace(/[\/\\]/g, '_')}.txt`;
+    const effectiveData = letter.fileData || (await getFileBlob(letter.id)) || '';
+
+    if (effectiveData && effectiveData.startsWith('data:')) {
+      const link = document.createElement('a');
+      link.href = effectiveData;
+      link.download = targetFileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('Download Berhasil', `Berkas ${targetFileName} berhasil diunduh.`, 'success');
+    } else {
+      const content =
+        letter.textContent ||
+        `SURAT MASUK\nNomor Surat: ${letter.nomorSurat || '-'}\nPengirim: ${letter.pengirim}\nTanggal Masuk: ${letter.tanggalTerima || letter.tanggalSurat}\nPerihal: ${letter.perihal}\nKeterangan: ${letter.keterangan || '-'}`;
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const downloadName = targetFileName.endsWith('.pdf')
+        ? targetFileName.replace('.pdf', '.txt')
+        : targetFileName;
+      link.download = downloadName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast('Download Berhasil', `Berkas ${downloadName} berhasil diunduh.`, 'success');
+    }
+  };
 
   const handleDownloadExcel = () => {
     if (state.suratMasuk.length === 0) {
@@ -67,6 +137,7 @@ export const SuratMasukView: React.FC = () => {
   const handleConfirmDelete = () => {
     if (!itemToDelete) return;
     deleteSuratMasuk(itemToDelete.id);
+    if (selectedLetter?.id === itemToDelete.id) setSelectedLetter(null);
     showToast('Surat Berhasil Dihapus', `Surat ${itemToDelete.nomorSurat} telah dihapus dari spreadsheet.`, 'info');
     setItemToDelete(null);
   };
@@ -86,6 +157,9 @@ export const SuratMasukView: React.FC = () => {
     }
   };
 
+  const hasFileAttachment = (letter: SuratMasukItem) =>
+    Boolean(letter.fileData || letter.fileName || letter.textContent || letter.fileUrl);
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Top Banner with Spreadsheet Details & Download Actions */}
@@ -103,17 +177,17 @@ export const SuratMasukView: React.FC = () => {
             </span>
           </div>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 max-w-2xl leading-relaxed">
-            Data surat masuk yang diinput otomatis tersimpan dalam spreadsheet dan dapat langsung diunduh dengan format 7 kolom:
+            Data surat masuk &amp; lampiran berkas dapat langsung dilihat isinya secara penuh di layar atau diunduh:
             <span className="font-semibold text-slate-700 dark:text-slate-300 ml-1">
               No, Tanggal Masuk, No Surat, Perihal Isi Surat, Tanggal Acara, Pengirim Surat, Keterangan.
             </span>
           </p>
         </div>
 
-        {/* Action Buttons: Download and Add */}
+        {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {/* Download Excel (.xlsx) Format A4 */}
           <button
+            type="button"
             onClick={handleDownloadExcel}
             title="Unduh data surat masuk ke spreadsheet Excel (.xlsx) dengan tata letak A4"
             className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
@@ -122,8 +196,8 @@ export const SuratMasukView: React.FC = () => {
             <span>Unduh Excel A4 (.xlsx)</span>
           </button>
 
-          {/* Cetak / Unduh Format A4 */}
           <button
+            type="button"
             onClick={() => setIsPrintA4Open(true)}
             title="Lihat format dokumen A4 rapi siap cetak & simpan PDF"
             className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-blue-600/20 transition-all cursor-pointer"
@@ -132,8 +206,8 @@ export const SuratMasukView: React.FC = () => {
             <span>Cetak / Unduh Format A4</span>
           </button>
 
-          {/* Download CSV */}
           <button
+            type="button"
             onClick={handleDownloadCSV}
             title="Unduh data dalam format CSV"
             className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer border border-slate-200/80 dark:border-slate-700"
@@ -142,8 +216,8 @@ export const SuratMasukView: React.FC = () => {
             <span>Unduh .CSV</span>
           </button>
 
-          {/* Input Surat Masuk */}
           <button
+            type="button"
             onClick={() => setActiveModal('input-surat-masuk')}
             className="px-4 py-2.5 rounded-xl bg-[#0a1738] hover:bg-[#122452] text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-slate-900/20 transition-all cursor-pointer"
           >
@@ -153,13 +227,13 @@ export const SuratMasukView: React.FC = () => {
         </div>
       </div>
 
-      {/* Search Bar Only (Filter pills removed as requested) */}
+      {/* Search Bar */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
         <div className="relative w-full">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
           <input
             type="text"
-            placeholder="Cari nomor surat, perihal, pengirim, atau keterangan..."
+            placeholder="Cari nomor surat, perihal, pengirim, nama berkas, atau isi surat..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -167,7 +241,7 @@ export const SuratMasukView: React.FC = () => {
         </div>
       </div>
 
-      {/* Spreadsheet Table: 7 Exact Columns */}
+      {/* Spreadsheet Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
@@ -220,6 +294,7 @@ export const SuratMasukView: React.FC = () => {
                       </p>
                       {state.suratMasuk.length === 0 && (
                         <button
+                          type="button"
                           onClick={() => setActiveModal('input-surat-masuk')}
                           className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/30 cursor-pointer"
                         >
@@ -230,102 +305,122 @@ export const SuratMasukView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredLetters.map((letter, index) => (
-                  <tr
-                    key={letter.id}
-                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
-                  >
-                    {/* 1. No */}
-                    <td className="py-3 px-3.5 text-center font-bold text-slate-400 border-r border-slate-100 dark:border-slate-800">
-                      {index + 1}
-                    </td>
-
-                    {/* 2. Tanggal Masuk */}
-                    <td className="py-3 px-4 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800">
-                      {letter.tanggalTerima || letter.tanggalSurat}
-                    </td>
-
-                    {/* 3. No Surat */}
-                    <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-blue-600 dark:text-blue-400 border-r border-slate-100 dark:border-slate-800">
-                      {letter.nomorSurat}
-                    </td>
-
-                    {/* 4. Perihal Isi Surat */}
-                    <td className="py-3 px-4 max-w-xs border-r border-slate-100 dark:border-slate-800">
-                      <p className="font-semibold text-slate-900 dark:text-white line-clamp-2 leading-snug">
-                        {letter.perihal}
-                      </p>
-                      {letter.kategori && (
-                        <span className="text-[10px] text-slate-400 mt-0.5 inline-block">
-                          Kategori: {letter.kategori}
+                filteredLetters.map((letter, index) => {
+                  const isFocused = activeLetter?.id === letter.id;
+                  return (
+                    <tr
+                      key={letter.id}
+                      onClick={() => setFocusedLetterId(letter.id)}
+                      className={`cursor-pointer transition-colors ${
+                        isFocused
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/20'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
+                      }`}
+                    >
+                      <td className="py-3 px-3.5 text-center font-bold text-slate-400 border-r border-slate-100 dark:border-slate-800">
+                        {index + 1}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800">
+                        {letter.tanggalTerima || letter.tanggalSurat}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-blue-600 dark:text-blue-400 border-r border-slate-100 dark:border-slate-800">
+                        {letter.nomorSurat || '-'}
+                      </td>
+                      <td className="py-3 px-4 max-w-xs border-r border-slate-100 dark:border-slate-800">
+                        <p className="font-semibold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                          {letter.perihal}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {letter.kategori && (
+                            <span className="text-[10px] text-slate-400">
+                              Kategori: {letter.kategori}
+                            </span>
+                          )}
+                          {letter.fileName && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-semibold">
+                              <Paperclip className="w-2.5 h-2.5" /> {letter.fileName}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-medium ${
+                            letter.tanggalAcara && letter.tanggalAcara !== '-'
+                              ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {letter.tanggalAcara || '-'}
                         </span>
-                      )}
-                    </td>
-
-                    {/* 5. Tanggal Acara */}
-                    <td className="py-3 px-4 whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-medium ${
-                          letter.tanggalAcara && letter.tanggalAcara !== '-'
-                            ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold'
-                            : 'text-slate-400'
-                        }`}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
+                        {letter.pengirim}
+                      </td>
+                      <td className="py-3 px-4 max-w-xs text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800">
+                        <p className="line-clamp-2">
+                          {letter.keterangan || letter.catatanDisposisi || '-'}
+                        </p>
+                      </td>
+                      <td
+                        className="py-3 px-4 whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {letter.tanggalAcara || '-'}
-                      </span>
-                    </td>
-
-                    {/* 6. Pengirim Surat */}
-                    <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
-                      {letter.pengirim}
-                    </td>
-
-                    {/* 7. Keterangan */}
-                    <td className="py-3 px-4 max-w-xs text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800">
-                      <p className="line-clamp-2">
-                        {letter.keterangan || letter.catatanDisposisi || '-'}
-                      </p>
-                    </td>
-
-                    {/* Status Badge */}
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <select
-                        value={letter.status}
-                        onChange={(e) =>
-                          updateSuratMasuk(letter.id, { status: e.target.value as LetterStatus })
-                        }
-                        className={`text-[11px] font-bold rounded-lg px-2.5 py-1 border-0 cursor-pointer ${getStatusBadge(
-                          letter.status
-                        )}`}
+                        <select
+                          value={letter.status}
+                          onChange={(e) =>
+                            updateSuratMasuk(letter.id, { status: e.target.value as LetterStatus })
+                          }
+                          className={`text-[11px] font-bold rounded-lg px-2.5 py-1 border-0 cursor-pointer ${getStatusBadge(
+                            letter.status
+                          )}`}
+                        >
+                          <option value="Diterima">Diterima</option>
+                          <option value="Didisposisi">Didisposisi</option>
+                          <option value="Ditindaklanjuti">Ditindaklanjuti</option>
+                          <option value="Diarsipkan">Diarsipkan</option>
+                        </select>
+                      </td>
+                      <td
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <option value="Diterima">Diterima</option>
-                        <option value="Didisposisi">Didisposisi</option>
-                        <option value="Ditindaklanjuti">Ditindaklanjuti</option>
-                        <option value="Diarsipkan">Diarsipkan</option>
-                      </select>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => setSelectedLetter(letter)}
-                          title="Lihat Detail Surat"
-                          className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => setItemToDelete(letter)}
-                          title="Hapus Baris Surat Masuk"
-                          className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFocusedLetterId(letter.id);
+                              setSelectedLetter(letter);
+                            }}
+                            title="Lihat Isi Surat Penuh"
+                            className="px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Lihat Isi</span>
+                          </button>
+                          {hasFileAttachment(letter) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadAttachment(letter)}
+                              title="Unduh Berkas Lampiran"
+                              className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Download className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setItemToDelete(letter)}
+                            title="Hapus Baris Surat Masuk"
+                            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -335,10 +430,11 @@ export const SuratMasukView: React.FC = () => {
         {filteredLetters.length > 0 && (
           <div className="px-4 py-3 bg-slate-50 dark:bg-slate-850 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
             <div>
-              Menampilkan {filteredLetters.length} dari {state.suratMasuk.length} baris spreadsheet
+              Menampilkan {filteredLetters.length} dari {state.suratMasuk.length} baris spreadsheet (klik baris mana saja untuk melihat isi surat langsung di bawah)
             </div>
             <div className="flex items-center gap-3">
               <button
+                type="button"
                 onClick={handleDownloadExcel}
                 className="text-emerald-600 dark:text-emerald-400 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
               >
@@ -346,6 +442,7 @@ export const SuratMasukView: React.FC = () => {
               </button>
               <span>•</span>
               <button
+                type="button"
                 onClick={handleDownloadCSV}
                 className="text-slate-600 dark:text-slate-300 hover:underline font-medium flex items-center gap-1 cursor-pointer"
               >
@@ -356,104 +453,174 @@ export const SuratMasukView: React.FC = () => {
         )}
       </div>
 
-      {/* Modal Detail Surat Masuk */}
-      {selectedLetter && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-5 bg-[#0a1738] text-white flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-mono text-emerald-300 uppercase tracking-widest">
-                  Baris Spreadsheet Surat Masuk
+      {/* Inline Full Document Content Reader for Selected Surat Masuk */}
+      {activeLetter && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 bg-[#0a1738] text-white flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[10px] font-bold">
+                  Isi Surat Masuk Langsung (Penuh)
                 </span>
-                <h3 className="text-base font-bold text-white mt-0.5">
-                  {selectedLetter.nomorSurat}
-                </h3>
+                <span className="text-[10.5px] text-blue-200/80 font-mono">
+                  {activeLetter.nomorSurat || '-'} • {activeLetter.tanggalTerima || activeLetter.tanggalSurat}
+                </span>
               </div>
-              <button
-                onClick={() => setSelectedLetter(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <h3 className="font-bold text-sm sm:text-base text-white truncate">
+                {activeLetter.perihal}
+              </h3>
+              <p className="text-[11px] text-blue-200/80 truncate">
+                Pengirim: {activeLetter.pengirim}
+                {activeLetter.fileName ? ` • ${activeLetter.fileName}` : ''}
+                {activeLetter.ukuranFile ? ` (${activeLetter.ukuranFile})` : ''}
+              </p>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-4 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Pengirim Surat</span>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-                    {selectedLetter.pengirim}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Kategori</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    {selectedLetter.kategori}
-                  </span>
-                </div>
-              </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelectedLetter(activeLetter)}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Layar Penuh</span>
+              </button>
+              {hasFileAttachment(activeLetter) && (
+                <button
+                  type="button"
+                  onClick={() => handleDownloadAttachment(activeLetter)}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh Berkas</span>
+                </button>
+              )}
+            </div>
+          </div>
 
-              <div>
-                <span className="text-slate-400 block text-[11px]">Perihal Isi Surat</span>
-                <p className="font-medium text-slate-900 dark:text-white mt-1 leading-relaxed bg-slate-50 dark:bg-slate-800 p-3 rounded-xl">
-                  {selectedLetter.perihal}
-                </p>
+          <div className="p-4 sm:p-5 space-y-4">
+            {hasFileAttachment(activeLetter) ? (
+              <DocumentContentViewer
+                doc={{
+                  id: activeLetter.id,
+                  judul: activeLetter.perihal,
+                  fileName: activeLetter.fileName,
+                  fileData: activeLetter.fileData,
+                  fileType: activeLetter.fileType,
+                  textContent: activeLetter.textContent,
+                  fileUrl: activeLetter.fileUrl,
+                  tanggalUpload: activeLetter.tanggalTerima || activeLetter.tanggalSurat,
+                  ukuranFile: activeLetter.ukuranFile,
+                }}
+                fullContent
+                onDownload={() => handleDownloadAttachment(activeLetter)}
+              />
+            ) : (
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                <p className="font-bold text-slate-800 dark:text-slate-100 mb-1">Belum ada lampiran berkas pada surat masuk ini.</p>
+                <p>Keterangan: {activeLetter.keterangan || activeLetter.catatanDisposisi || '-'}</p>
               </div>
+            )}
+          </div>
+        </div>
+      )}
 
-              <div className="grid grid-cols-2 gap-4 py-2 border-y border-slate-100 dark:border-slate-800">
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Tanggal Masuk</span>
+      {/* Modal Fullscreen Detail Surat Masuk */}
+      {selectedLetter && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-5xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="px-6 py-4 bg-[#0a1738] text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <span className="text-[10px] font-mono text-emerald-300 uppercase tracking-widest">
+                  Detail &amp; Isi Surat Masuk
+                </span>
+                <h3 className="text-base font-bold text-white mt-0.5 truncate">
+                  {selectedLetter.nomorSurat || selectedLetter.perihal}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {hasFileAttachment(selectedLetter) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadAttachment(selectedLetter)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Unduh
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedLetter(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-5 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <span className="text-slate-400 block text-[10.5px]">Pengirim Surat</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{selectedLetter.pengirim}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <span className="text-slate-400 block text-[10.5px]">Kategori</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">{selectedLetter.kategori}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <span className="text-slate-400 block text-[10.5px]">Tanggal Masuk</span>
                   <span className="font-bold text-slate-800 dark:text-slate-200">
                     {selectedLetter.tanggalTerima || selectedLetter.tanggalSurat}
                   </span>
                 </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Tanggal Acara</span>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <span className="text-slate-400 block text-[10.5px]">Tanggal Acara</span>
                   <span className="font-bold text-purple-600 dark:text-purple-400">
                     {selectedLetter.tanggalAcara || '-'}
                   </span>
                 </div>
               </div>
 
-              <div>
-                <span className="text-slate-400 block text-[11px]">Keterangan</span>
-                <p className="text-slate-700 dark:text-slate-300 mt-0.5">
-                  {selectedLetter.keterangan || selectedLetter.catatanDisposisi || '-'}
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <span className="text-slate-400 block text-[10.5px] mb-0.5">Perihal Isi Surat</span>
+                  <p className="font-semibold text-slate-900 dark:text-white leading-relaxed">{selectedLetter.perihal}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <span className="text-slate-400 block text-[10.5px] mb-0.5">Keterangan</span>
+                  <p className="text-slate-700 dark:text-slate-300">
+                    {selectedLetter.keterangan || selectedLetter.catatanDisposisi || '-'}
+                  </p>
+                </div>
               </div>
 
-              {selectedLetter.fileName && (
-                <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/50 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                      <FileText className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold uppercase tracking-wider block">
-                        Berkas Lampiran
-                      </span>
-                      <p className="font-semibold text-xs text-slate-900 dark:text-white truncate">
-                        {selectedLetter.fileName}
-                      </p>
-                    </div>
-                  </div>
-                  {selectedLetter.fileData ? (
-                    <a
-                      href={selectedLetter.fileData}
-                      download={selectedLetter.fileName}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs shrink-0 transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Unduh
-                    </a>
-                  ) : (
-                    <span className="text-[11px] text-slate-400 shrink-0">Tersimpan</span>
-                  )}
+              {hasFileAttachment(selectedLetter) ? (
+                <DocumentContentViewer
+                  doc={{
+                    id: selectedLetter.id,
+                    judul: selectedLetter.perihal,
+                    fileName: selectedLetter.fileName,
+                    fileData: selectedLetter.fileData,
+                    fileType: selectedLetter.fileType,
+                    textContent: selectedLetter.textContent,
+                    fileUrl: selectedLetter.fileUrl,
+                    tanggalUpload: selectedLetter.tanggalTerima || selectedLetter.tanggalSurat,
+                    ukuranFile: selectedLetter.ukuranFile,
+                  }}
+                  fullContent
+                  onDownload={() => handleDownloadAttachment(selectedLetter)}
+                />
+              ) : (
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-500">
+                  Tidak ada lampiran berkas pada surat masuk ini.
                 </div>
               )}
             </div>
 
-            <div className="p-4 bg-slate-50 dark:bg-slate-850 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+            <div className="p-4 bg-slate-50 dark:bg-slate-850 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
               <button
+                type="button"
                 onClick={() => setSelectedLetter(null)}
                 className="px-4 py-2 rounded-xl bg-slate-900 text-white dark:bg-slate-800 font-semibold text-xs cursor-pointer"
               >
@@ -464,7 +631,7 @@ export const SuratMasukView: React.FC = () => {
         </div>
       )}
 
-      {/* In-App Delete Confirmation Modal (Reliable, no window.confirm) */}
+      {/* Delete Confirmation Modal */}
       {itemToDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">

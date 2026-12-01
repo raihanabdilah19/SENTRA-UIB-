@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, FileText, FileCheck, Upload, CheckCircle2 } from 'lucide-react';
+import { X, FileText, FileCheck, Upload, CheckCircle2, Loader2, Eye, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { extractReadableFilePreview } from '../../services/documentParser';
+import { DocumentContentViewer } from '../DocumentContentViewer';
 
 export const InputProposalModal: React.FC = () => {
   const { activeModal, setActiveModal, addProposalLpj, state, showToast } = useApp();
@@ -17,6 +19,8 @@ export const InputProposalModal: React.FC = () => {
   const [fileData, setFileData] = useState<string>('');
   const [fileType, setFileType] = useState<string>('');
   const [textContent, setTextContent] = useState<string>('');
+  const [previewSummary, setPreviewSummary] = useState<string>('');
+  const [isParsingFile, setIsParsingFile] = useState(false);
   const [ukuranFile, setUkuranFile] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
@@ -34,11 +38,34 @@ export const InputProposalModal: React.FC = () => {
 
   const isLpj = jenis === 'LPJ';
 
+  const clearFile = () => {
+    setFileName('');
+    setFileData('');
+    setFileType('');
+    setTextContent('');
+    setPreviewSummary('');
+    setUkuranFile('');
+    setIsParsingFile(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const resetAndClose = () => {
+    setJudul('');
+    setAnggaranDiajukan('');
+    setPenanggungJawab('');
+    setCatatan('');
+    clearFile();
+    setActiveModal(null);
+  };
+
   const processFile = (file: File) => {
     setFileName(file.name);
     setFileType(file.type || '');
+    setFileData('');
+    setTextContent('');
+    setPreviewSummary('');
+    setIsParsingFile(true);
 
-    // Format file size
     const sizeInKb = file.size / 1024;
     if (sizeInKb > 1024) {
       setUkuranFile(`${(sizeInKb / 1024).toFixed(1)} MB`);
@@ -46,34 +73,34 @@ export const InputProposalModal: React.FC = () => {
       setUkuranFile(`${Math.max(1, Math.round(sizeInKb))} KB`);
     }
 
-    // Read Data URL for preview and downloading
     const reader = new FileReader();
-    reader.onload = (event) => {
-      if (event.target?.result) {
-        setFileData(event.target.result as string);
+    reader.onload = async (event) => {
+      const resultDataUrl = typeof event.target?.result === 'string' ? event.target.result : '';
+      if (!resultDataUrl) {
+        setIsParsingFile(false);
+        showToast('Gagal Membaca Berkas', 'File tidak dapat dibaca oleh browser.', 'error');
+        return;
+      }
+
+      setFileData(resultDataUrl);
+      setJudul((prev) => {
+        if (prev.trim()) return prev;
+        return file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      });
+
+      try {
+        const extracted = await extractReadableFilePreview(file, resultDataUrl);
+        setTextContent(extracted.textContent);
+        setPreviewSummary(extracted.summaryLabel);
+      } finally {
+        setIsParsingFile(false);
       }
     };
     reader.onerror = () => {
-      setFileData(`data:text/plain;charset=utf-8,${encodeURIComponent(`BERKAS ${jenis.toUpperCase()}\nNama: ${file.name}`)}`);
+      clearFile();
+      showToast('Gagal Membaca Berkas', 'Terjadi kesalahan saat membaca berkas dari perangkat.', 'error');
     };
     reader.readAsDataURL(file);
-
-    // If it's a text-compatible file, read text for instant inline reader
-    const isTextCompatible =
-      file.type.startsWith('text/') ||
-      Boolean(file.name.match(/\.(txt|md|csv|json|html|xml|log)$/i));
-
-    if (isTextCompatible) {
-      const textReader = new FileReader();
-      textReader.onload = (event) => {
-        if (typeof event.target?.result === 'string') {
-          setTextContent(event.target.result);
-        }
-      };
-      textReader.readAsText(file);
-    } else {
-      setTextContent('');
-    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -97,36 +124,12 @@ export const InputProposalModal: React.FC = () => {
       return;
     }
 
+    if (isParsingFile) {
+      showToast('Memproses Berkas', 'Mohon tunggu sebentar hingga isi berkas selesai dibaca.', 'info');
+      return;
+    }
+
     const nominal = parseInt(anggaranDiajukan, 10) || 0;
-    const finalFileName = fileName || `${jenis}_${judul.trim().replace(/[\s\W]+/g, '_')}.pdf`;
-
-    const defaultText = `===============================================================
-DOKUMEN RESMI ${jenis.toUpperCase()} KEGIATAN ORGANISASI
-===============================================================
-
-Nama Kegiatan     : ${judul.trim()}
-Jenis Dokumen     : ${jenis === 'Proposal' ? 'Proposal Pengajuan Program Kerja' : 'Laporan Pertanggungjawaban (LPJ)'}
-Tanggal Pengajuan : ${tanggalDiajukan}
-Anggaran          : Rp ${nominal.toLocaleString('id-ID')}
-Penanggung Jawab  : ${penanggungJawab}
-Nama Berkas       : ${finalFileName}
-Status Pengajuan  : Review Sekretaris
-
----------------------------------------------------------------
-URAIAN & RINGKASAN:
-${catatan.trim() || `Dokumen resmi ${jenis} untuk program kerja "${judul.trim()}". Berkas diajukan untuk peninjauan administrasi kesekretariatan dan pendanaan kebendaharaan.`}
-
-Catatan Administrasi:
-- Seluruh rincian anggaran terlampir dalam proposal/LPJ ini.
-- Berkas telah tercatat secara digital dalam sistem SIAKSI.
-- Berkas sah dan dapat diunduh langsung untuk keperluan arsip/cetak.
-===============================================================`;
-
-    const finalFileData =
-      fileData ||
-      `data:text/plain;charset=utf-8,${encodeURIComponent(defaultText)}`;
-    const finalFileType = fileType || (finalFileName.endsWith('.pdf') ? 'application/pdf' : 'text/plain');
-    const finalTextContent = textContent || defaultText;
 
     addProposalLpj({
       judul: judul.trim(),
@@ -136,32 +139,21 @@ Catatan Administrasi:
       anggaranDisetujui: nominal,
       status: 'Review Sekretaris',
       penanggungJawab: penanggungJawab.trim() || state.currentUser.name,
-      catatan: catatan.trim() || 'Diajukan untuk peninjauan berkas dan pendanaan kegiatan.',
-      fileName: finalFileName,
-      fileData: finalFileData,
-      fileType: finalFileType,
-      textContent: finalTextContent,
-      ukuranFile: ukuranFile || '1.0 MB',
+      catatan: catatan.trim() || previewSummary || 'Diajukan untuk peninjauan berkas dan pendanaan kegiatan.',
+      fileName: fileName || '',
+      fileData: fileData || '',
+      fileType: fileType || '',
+      textContent: textContent || '',
+      ukuranFile: ukuranFile || '',
     });
 
     showToast('Berhasil Diajukan', `${jenis} "${judul.trim()}" berhasil diunggah dan diajukan.`, 'success');
-
-    // Reset and close
-    setJudul('');
-    setAnggaranDiajukan('');
-    setPenanggungJawab('');
-    setCatatan('');
-    setFileName('');
-    setFileData('');
-    setFileType('');
-    setTextContent('');
-    setUkuranFile('');
-    setActiveModal(null);
+    resetAndClose();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Modal Header */}
         <div className="px-6 py-5 bg-[#0a1738] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -180,21 +172,21 @@ Catatan Administrasi:
               </h3>
               <p className="text-xs text-blue-200/80">
                 {isLpj
-                  ? 'Pelaporan realisasi kegiatan & pertanggungjawaban anggaran'
-                  : 'Pengajuan rencana kegiatan & estimasi anggaran'}
+                  ? 'Seluruh halaman berkas LPJ langsung terbaca penuh tanpa batasan halaman'
+                  : 'Seluruh halaman berkas Proposal langsung terbaca penuh tanpa batasan halaman'}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setActiveModal(null)}
+            onClick={resetAndClose}
             className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Form Body: Divisi removed, Tanggal & File Upload added */}
+        {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -203,7 +195,7 @@ Catatan Administrasi:
               </label>
               <select
                 value={jenis}
-                onChange={(e) => setJenis(e.target.value as any)}
+                onChange={(e) => setJenis(e.target.value as 'Proposal' | 'LPJ')}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-purple-500 font-medium"
               >
                 <option value="Proposal">Proposal Kegiatan</option>
@@ -297,16 +289,33 @@ Catatan Administrasi:
               }`}
             >
               {fileName ? (
-                <div className="flex flex-col items-center gap-1">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                    <CheckCircle2 className="w-5 h-5" />
+                <div className="flex items-center justify-between gap-2 px-2">
+                  <div className="flex items-center gap-2.5 min-w-0 text-left">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      {isParsingFile ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-emerald-700 dark:text-emerald-300 font-bold text-xs truncate block">
+                        {fileName}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                        {isParsingFile
+                          ? 'Membaca seluruh halaman berkas...'
+                          : `${ukuranFile}${previewSummary ? ` • ${previewSummary}` : ''}`}
+                      </span>
+                    </div>
                   </div>
-                  <span className="text-emerald-700 dark:text-emerald-300 font-bold text-xs truncate max-w-xs">
-                    {fileName}
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Ukuran: {ukuranFile} • Klik untuk mengganti berkas
-                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      clearFile();
+                    }}
+                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer shrink-0"
+                    title="Hapus berkas"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-1">
@@ -314,15 +323,36 @@ Catatan Administrasi:
                     <Upload className="w-4.5 h-4.5" />
                   </div>
                   <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    Klik di sini untuk memilih berkas berkas {jenis} (PDF/Word/Excel)
+                    Klik atau seret berkas {jenis} (PDF / Word / Excel / Gambar / Teks)
                   </span>
                   <span className="text-[11px] text-slate-400">
-                    Berkas akan dapat langsung dilihat isinya dan diunduh oleh pengurus
+                    Seluruh isi &amp; halaman berkas akan ditampilkan penuh tanpa batas halaman
                   </span>
                 </div>
               )}
             </div>
           </div>
+
+          {fileData && !isParsingFile && (
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <Eye className="w-3.5 h-3.5 text-purple-600" />
+                <span>Pratinjau Isi Asli {jenis}:</span>
+              </div>
+              <DocumentContentViewer
+                doc={{
+                  judul: judul.trim() || fileName,
+                  fileName,
+                  fileData,
+                  fileType,
+                  textContent,
+                  tanggalUpload: tanggalDiajukan,
+                  ukuranFile,
+                }}
+                maxHeightClass="max-h-[260px]"
+              />
+            </div>
+          )}
 
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -341,21 +371,22 @@ Catatan Administrasi:
           <div className="pt-2 flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={() => setActiveModal(null)}
+              onClick={resetAndClose}
               className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
-              className={`px-5 py-2.5 rounded-xl text-white font-semibold flex items-center gap-2 shadow-md transition-all cursor-pointer active:scale-98 ${
+              disabled={isParsingFile}
+              className={`px-5 py-2.5 rounded-xl disabled:opacity-50 text-white font-semibold flex items-center gap-2 shadow-md transition-all cursor-pointer active:scale-98 ${
                 isLpj
                   ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/30'
                   : 'bg-purple-600 hover:bg-purple-700 shadow-purple-600/30'
               }`}
             >
-              <Upload className="w-4 h-4" />
-              <span>Unggah & Ajukan {jenis}</span>
+              {isParsingFile ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              <span>{isParsingFile ? 'Memproses...' : `Unggah & Ajukan ${jenis}`}</span>
             </button>
           </div>
         </form>

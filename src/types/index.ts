@@ -49,6 +49,8 @@ export interface SuratMasukItem {
   fileName?: string;
   fileData?: string;
   fileType?: string;
+  textContent?: string;
+  ukuranFile?: string;
   urgensi: 'Biasa' | 'Penting' | 'Segera';
   penerima?: string;
 }
@@ -66,6 +68,10 @@ export interface SuratKeluarItem {
   status: 'Draft' | 'Menunggu TTD' | 'Terkirim' | 'Ditolak';
   fileUrl?: string;
   fileName?: string;
+  fileData?: string;
+  fileType?: string;
+  textContent?: string;
+  ukuranFile?: string;
 }
 
 export interface DokumenOrganisasiItem {

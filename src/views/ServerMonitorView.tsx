@@ -37,6 +37,7 @@ import {
   ORMAWA_DIRECTORY_BY_KEY,
 } from '../services/ormawaDirectory';
 import { ClientDashboardRecap } from '../components/ClientDashboardRecap';
+import { DocumentContentViewer } from '../components/DocumentContentViewer';
 import { formatRupiah } from '../services/storage';
 import { ServerClientFeed } from '../types';
 
@@ -355,6 +356,7 @@ export const ServerMonitorView: React.FC = () => {
           fileName: s.fileName,
           fileData: s.fileData,
           fileType: s.fileType,
+          textContent: s.textContent,
           externalUrl: s.fileUrl,
           details: [
             { label: 'Nomor Surat', value: s.nomorSurat || '-' },
@@ -378,6 +380,9 @@ export const ServerMonitorView: React.FC = () => {
           subtitle: `Tujuan: ${s.tujuan} • No: ${s.nomorSurat || '-'}`,
           date: s.tanggalSurat || s.tanggalKirim || '-',
           fileName: s.fileName,
+          fileData: s.fileData,
+          fileType: s.fileType,
+          textContent: s.textContent,
           externalUrl: s.fileUrl,
           details: [
             { label: 'Nomor Surat', value: s.nomorSurat || '-' },
@@ -594,56 +599,25 @@ export const ServerMonitorView: React.FC = () => {
   };
 
   const renderPreviewContent = (item: PreviewUploadData) => {
-    const safeRasterImg = isSafeRasterImageDataUrl(item.fileData);
-    const safePdf = isSafePdfDataUrl(item.fileData);
-    const decodedText = item.textContent || decodeTextDataUrl(item.fileData);
+    const hasFileOrText = Boolean(item.fileData || item.textContent || item.fileName);
 
     return (
       <div className="space-y-4 text-xs">
-        {safeRasterImg && item.fileData && (
-          <div className="flex flex-col items-center justify-center p-4 bg-slate-100 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800">
-            <img
-              src={item.fileData}
-              alt={item.title}
-              className="max-w-full max-h-[460px] object-contain rounded-xl shadow-sm"
-            />
-            {item.fileName && (
-              <p className="mt-2 text-[11px] text-slate-500 font-medium">{item.fileName}</p>
-            )}
-          </div>
-        )}
-
-        {safePdf && item.fileData && (
-          <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
-            <iframe
-              sandbox=""
-              src={item.fileData}
-              title={item.title}
-              className="w-full h-[460px] border-0 bg-white"
-            />
-          </div>
-        )}
-
-        {!safeRasterImg && !safePdf && decodedText && (
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 max-h-[340px] overflow-y-auto">
-            <pre className="whitespace-pre-wrap font-mono text-[11px] text-slate-800 dark:text-slate-200 leading-relaxed">
-              {decodedText}
-            </pre>
-          </div>
-        )}
-
-        {!safeRasterImg && !safePdf && !decodedText && item.fileName && (
-          <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Paperclip className="w-4 h-4 text-amber-600 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-bold text-slate-900 dark:text-white truncate">{item.fileName}</p>
-                <p className="text-[11px] text-slate-500">
-                  Klik tombol &quot;Unduh Berkas&quot; di bawah untuk membuka atau menyimpan salinannya.
-                </p>
-              </div>
-            </div>
-          </div>
+        {hasFileOrText && (
+            <DocumentContentViewer
+            doc={{
+              id: item.id,
+              judul: item.title,
+              fileName: item.fileName,
+              fileData: item.fileData,
+              fileType: item.fileType,
+              textContent: item.textContent,
+              fileUrl: item.externalUrl,
+              tanggalUpload: item.date,
+            }}
+            fullContent
+            onDownload={() => handleDownloadUpload(item)}
+          />
         )}
 
         {isSafeHttpUrl(item.externalUrl) && (
@@ -1114,6 +1088,7 @@ export const ServerMonitorView: React.FC = () => {
                       fileName: item.fileName,
                       fileData: item.fileData,
                       fileType: item.fileType,
+                      textContent: item.textContent,
                       externalUrl: item.fileUrl,
                       details: [
                         { label: 'Nomor Surat', value: item.nomorSurat || '-' },
@@ -1197,6 +1172,9 @@ export const ServerMonitorView: React.FC = () => {
                       subtitle: `Tujuan: ${item.tujuan}`,
                       date: item.tanggalSurat || item.tanggalKirim,
                       fileName: item.fileName,
+                      fileData: item.fileData,
+                      fileType: item.fileType,
+                      textContent: item.textContent,
                       externalUrl: item.fileUrl,
                       details: [
                         { label: 'Nomor Surat', value: item.nomorSurat || '-' },
@@ -1221,7 +1199,14 @@ export const ServerMonitorView: React.FC = () => {
                             </p>
                           )}
                         </td>
-                        <td className="py-2.5 pr-3 font-medium text-slate-900 dark:text-white">{item.perihal}</td>
+                        <td className="py-2.5 pr-3 font-medium text-slate-900 dark:text-white">
+                          <span>{item.perihal}</span>
+                          {item.fileName && (
+                            <p className="text-[10.5px] font-medium text-blue-600 dark:text-blue-400 mt-0.5 inline-flex items-center gap-1 ml-2">
+                              <Paperclip className="w-3 h-3 shrink-0" /> {item.fileName}
+                            </p>
+                          )}
+                        </td>
                         <td className="py-2.5 pr-3 text-slate-500">{item.keterangan || '-'}</td>
                         <td className="py-2.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
@@ -1232,6 +1217,15 @@ export const ServerMonitorView: React.FC = () => {
                             >
                               <Eye className="w-3.5 h-3.5" /> Lihat
                             </button>
+                            {(item.fileData || item.fileName || item.textContent) && (
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadUpload(previewData)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5" /> Unduh
+                              </button>
+                            )}
                             {renderCopyButton(feed, 'suratKeluar', item.id)}
                           </div>
                         </td>
@@ -1657,7 +1651,7 @@ export const ServerMonitorView: React.FC = () => {
       {/* Preview Client Upload Modal */}
       {previewItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-5xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
             <div className="px-6 py-4 bg-[#0a1738] text-white flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 mb-1">
