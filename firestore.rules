@@ -303,8 +303,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/servers/$(serverKey));
 
         allow list: if isValidId(serverKey)
-          && existing().serverKey == serverKey
-          && existing().clientKey is string;
+          && existing().serverKey == serverKey;
 
         allow create: if isValidId(serverKey)
           && isValidId(clientKey)
