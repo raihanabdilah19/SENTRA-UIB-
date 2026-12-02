@@ -21,8 +21,11 @@ import {
   computeAccountKey,
   computeAuthVerifier,
   computePasswordHash,
+  isFirestoreQuotaExceededError,
+  isFirestoreTransientOrQuotaError,
   loadCloudSessionMeta,
   loginAccountFromCloud,
+  loginLocalFallbackWhenCloudQuotaOrOffline,
   registerAccountInCloud,
   resolveEnforcedRoleFields,
   saveAccountStateToCloud,
@@ -237,6 +240,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [serverSyncStatus, setServerSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
   const isApplyingRemoteRef = useRef(false);
+  const cloudQuotaExhaustedRef = useRef(false);
   const cloudSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clientPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClientActionRef = useRef<string>('Sinkronisasi data Client');
@@ -255,16 +259,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       state.currentUser.name !== 'Tamu / Pengunjung'
   );
 
-  // Sync any pre-existing laptop local accounts to Firestore on boot, restore cloudSession if missing, and enforce Server/Client role
+  // Restore cloudSession if missing and migrate any legacy local accounts only once
   useEffect(() => {
     let cancelled = false;
     const bootstrapCloudAccounts = async () => {
       try {
-        const localAccounts = getRegisteredAccounts();
-        if (localAccounts.length > 0) {
-          await syncLegacyLocalAccountsToCloud(localAccounts);
+        if (isAuthenticated) {
+          const localAccounts = getRegisteredAccounts();
+          if (localAccounts.length > 0) {
+            await syncLegacyLocalAccountsToCloud(localAccounts);
+          }
         }
-        void syncSharedDocsAcrossAllOfficialAccounts();
         if (cancelled) return;
         if (isAuthenticated && !cloudSession && state.currentUser.name && state.currentUser.password) {
           const [accountKey, passwordHash, authVerifier] = await Promise.all([
@@ -342,10 +347,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     if (enforced.accountMode === 'server') {
-      void ensureCanonicalMpmServerExists().catch(() => {});
+      if (!cloudQuotaExhaustedRef.current) {
+        void ensureCanonicalMpmServerExists().catch(() => {});
+        void syncSharedDocsAcrossAllOfficialAccounts();
+      }
     } else if (
       enforced.accountMode === 'client' &&
       cloudSession?.accountKey &&
+      !cloudQuotaExhaustedRef.current &&
       initialClientBootSyncedKeyRef.current !== cloudSession.accountKey
     ) {
       initialClientBootSyncedKeyRef.current = cloudSession.accountKey;
@@ -373,7 +382,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Subscribe to real-time Firestore updates for active account
   useEffect(() => {
-    if (!isAuthenticated || !cloudSession?.accountKey) return;
+    if (!isAuthenticated || !cloudSession?.accountKey || cloudQuotaExhaustedRef.current) return;
     const activeUserSnapshot = latestStateRef.current.currentUser;
     const localAccounts = getRegisteredAccounts();
     let unsubscribe: (() => void) | undefined;
@@ -431,7 +440,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!isAuthenticated) return;
     saveAppData(state);
 
-    if (isApplyingRemoteRef.current || !cloudSession) return;
+    if (isApplyingRemoteRef.current || !cloudSession || cloudQuotaExhaustedRef.current) return;
     if (cloudSyncTimerRef.current) {
       clearTimeout(cloudSyncTimerRef.current);
     }
@@ -439,6 +448,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const stateSnapshot = state;
     cloudSyncTimerRef.current = setTimeout(() => {
       void saveAccountStateToCloud(sessionSnapshot, stateSnapshot).catch((err) => {
+        if (isFirestoreQuotaExceededError(err)) {
+          cloudQuotaExhaustedRef.current = true;
+        }
         console.warn('Cloud auto-sync failed:', err);
       });
     }, 500);
@@ -462,6 +474,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             setServerSyncStatus('synced');
           })
           .catch((err) => {
+            if (isFirestoreQuotaExceededError(err)) {
+              cloudQuotaExhaustedRef.current = true;
+            }
             console.warn('Client->Server sync failed:', err);
             setServerSyncStatus('error');
           });
@@ -558,7 +573,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   useEffect(() => {
     const activeMode = state.currentUser.accountMode || 'client';
     const activeServerKey = state.currentUser.serverKey;
-    if (!isAuthenticated || activeMode !== 'server' || !activeServerKey) {
+    if (!isAuthenticated || activeMode !== 'server' || !activeServerKey || cloudQuotaExhaustedRef.current) {
       setServerClients([]);
       prevFeedTimestampsRef.current = {};
       initialServerSnapshotLoadedRef.current = false;
@@ -641,6 +656,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const formatCloudAuthError = (err: unknown, fallback: string): string => {
     const msg = err instanceof Error ? err.message : String(err);
+    if (isFirestoreQuotaExceededError(err)) {
+      return 'Server database cloud mencapai batas kuota harian (Quota exceeded.). Kuota akan pulih otomatis pada reset harian berikutnya atau setelah upgrade paket Firestore.';
+    }
     if (msg.toLowerCase().includes('offline') || msg.toLowerCase().includes('network') || msg.toLowerCase().includes('unavailable')) {
       return 'Koneksi ke server cloud terganggu. Pastikan internet aktif lalu coba lagi.';
     }
@@ -660,6 +678,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const accounts = getMergedAccounts();
     try {
+      cloudQuotaExhaustedRef.current = false;
       const result = await loginAccountFromCloud(cleanName, cleanPassword, accounts);
       if (!result.ok || !result.user || !result.stateData || !result.sessionMeta) {
         return { ok: false, error: result.error || 'Gagal masuk ke akun.' };
@@ -712,6 +731,55 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { ok: true };
     } catch (err) {
       console.error('Cloud login error:', err);
+      const isQuotaOrTransient = isFirestoreTransientOrQuotaError(err);
+      if (isQuotaOrTransient) {
+        if (isFirestoreQuotaExceededError(err)) {
+          cloudQuotaExhaustedRef.current = true;
+        }
+        const fallbackRes = await loginLocalFallbackWhenCloudQuotaOrOffline(
+          cleanName,
+          cleanPassword,
+          accounts
+        );
+        if (fallbackRes) {
+          if (!fallbackRes.ok || !fallbackRes.user || !fallbackRes.stateData || !fallbackRes.sessionMeta) {
+            return { ok: false, error: fallbackRes.error || 'Gagal masuk ke akun.' };
+          }
+          const loggedUser = fallbackRes.user;
+          const targetKey = normalizeAccountName(loggedUser.name);
+          const updatedAccounts = accounts.some((u) => normalizeAccountName(u.name) === targetKey)
+            ? accounts.map((u) => (normalizeAccountName(u.name) === targetKey ? loggedUser : u))
+            : [...accounts, loggedUser];
+
+          saveRegisteredAccounts(updatedAccounts);
+          setActiveSessionUserId(loggedUser.id);
+          saveCloudSessionMeta(fallbackRes.sessionMeta);
+          setCloudSession(fallbackRes.sessionMeta);
+
+          const finalState: AppStateData = {
+            ...fallbackRes.stateData,
+            users: updatedAccounts,
+            currentUser: loggedUser,
+          };
+          saveAccountAppData(loggedUser.id, finalState);
+          isApplyingRemoteRef.current = true;
+          setState(finalState);
+          setTimeout(() => {
+            isApplyingRemoteRef.current = false;
+          }, 50);
+
+          setCurrentTabState(loggedUser.accountMode === 'server' ? 'server-monitor' : 'dashboard');
+          setActiveModal(null);
+          showToast(
+            'Login Berhasil (Mode Pemulihan)',
+            isFirestoreQuotaExceededError(err)
+              ? 'Server cloud sedang penuh (Quota exceeded.). Anda tetap bisa bekerja secara lokal; sinkronisasi cloud otomatis pulih setelah kuota reset.'
+              : 'Koneksi cloud sedang terganggu. Anda masuk menggunakan mode lokal sementara.',
+            'warning'
+          );
+          return { ok: true };
+        }
+      }
       return {
         ok: false,
         error: formatCloudAuthError(err, 'Gagal menghubungi server login cloud. Coba lagi sebentar.'),
@@ -980,7 +1048,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } catch (err) {
       console.error('Manual sync to server failed:', err);
       setServerSyncStatus('error');
-      showToast('Sinkronisasi Gagal', 'Gagal mengirim data ke Server. Periksa koneksi internet.', 'error');
+      if (isFirestoreQuotaExceededError(err)) {
+        cloudQuotaExhaustedRef.current = true;
+        showToast(
+          'Kuota Cloud Penuh (Quota exceeded.)',
+          'Batas baca/tulis harian Firestore sedang penuh hingga reset esok hari. Data tetap aman tersimpan di perangkat.',
+          'warning'
+        );
+      } else {
+        showToast('Sinkronisasi Gagal', 'Gagal mengirim data ke Server. Periksa koneksi internet.', 'error');
+      }
       return false;
     }
   };

@@ -32,7 +32,29 @@ import {
 import { ensureSharedOrganizationDocs, hasLatestSharedDoc } from './sharedDocuments';
 
 const ACTIVE_CLOUD_SESSION_KEY = 'sentra_uib_cloud_session_v1';
+const LEGACY_MIGRATED_KEY = 'siaksi_legacy_migrated_v2';
 const MAX_FIRESTORE_PAYLOAD_BYTES = 850_000;
+
+export const isFirestoreQuotaExceededError = (err: unknown): boolean => {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  return (
+    msg.includes('quota exceeded') ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota_exceeded')
+  );
+};
+
+export const isFirestoreTransientOrQuotaError = (err: unknown): boolean => {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  return (
+    isFirestoreQuotaExceededError(err) ||
+    msg.includes('offline') ||
+    msg.includes('network') ||
+    msg.includes('unavailable') ||
+    msg.includes('deadline-exceeded') ||
+    msg.includes('failed to fetch')
+  );
+};
 
 export interface CloudSessionMeta {
   accountKey: string;
@@ -40,6 +62,15 @@ export interface CloudSessionMeta {
   normalizedName: string;
   authVerifier: string;
   passwordHash: string;
+}
+
+export interface CloudAuthResult {
+  ok: boolean;
+  user?: User;
+  stateData?: AppStateData;
+  sessionMeta?: CloudSessionMeta;
+  usedLocalFallback?: boolean;
+  error?: string;
 }
 
 // Pure-TS SHA-256 fallback in case crypto.subtle is unavailable (e.g. non-HTTPS LAN access)
@@ -373,14 +404,6 @@ export const hydrateStateFromCloudPayload = (
     backupInfo: { ...INITIAL_STATE.backupInfo, ...(safeRemote.backupInfo || {}) },
   };
 };
-
-export interface CloudAuthResult {
-  ok: boolean;
-  user?: User;
-  stateData?: AppStateData;
-  sessionMeta?: CloudSessionMeta;
-  error?: string;
-}
 
 export interface RegisterCloudOptions {
   accountMode?: AccountMode;
@@ -719,6 +742,117 @@ export const loginAccountFromCloud = async (
   };
 };
 
+export const loginLocalFallbackWhenCloudQuotaOrOffline = async (
+  name: string,
+  password: string,
+  localAccounts: User[]
+): Promise<CloudAuthResult | null> => {
+  const cleanName = name.trim().replace(/\s+/g, ' ');
+  const cleanPassword = password.trim();
+  const normalizedName = normalizeAccountName(cleanName);
+  if (!cleanName || !cleanPassword) return null;
+
+  const accountKey = await computeAccountKey(cleanName);
+  const passwordHash = await computePasswordHash(cleanName, cleanPassword);
+  const authVerifier = await computeAuthVerifier(cleanName, cleanPassword);
+  const officialEntry = findOrmawaByAccountKey(accountKey);
+  const localMatch = localAccounts.find(
+    (u) => normalizeAccountName(u.name) === normalizedName
+  );
+
+  if (officialEntry) {
+    const matchesOfficial = passwordHash === officialEntry.passwordHash;
+    const matchesLocalUpdated =
+      Boolean(localMatch) && (localMatch?.password || '').trim() === cleanPassword;
+
+    if (!matchesOfficial && !matchesLocalUpdated) {
+      return {
+        ok: false,
+        error: 'Password tidak sesuai. Silakan periksa kembali password akun Anda.',
+      };
+    }
+
+    const enforcedRole = resolveEnforcedRoleFields(officialEntry.username);
+    const resolvedUser: User = {
+      id: localMatch?.id || `user-${officialEntry.username}-${accountKey.slice(0, 8)}`,
+      name: officialEntry.username,
+      email: localMatch?.email || '',
+      password: cleanPassword,
+      role: localMatch?.role || 'superadmin',
+      avatar:
+        localMatch?.avatar ||
+        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+      nim: localMatch?.nim || '',
+      division: officialEntry.instansi,
+      phone: localMatch?.phone || '',
+      lastActive: 'Aktif Sekarang',
+      ...enforcedRole,
+    };
+
+    const mergedAccounts = localMatch
+      ? localAccounts.map((u) =>
+          normalizeAccountName(u.name) === normalizedName ? resolvedUser : u
+        )
+      : [...localAccounts, resolvedUser];
+
+    const loadedData = loadAccountAppData(resolvedUser, mergedAccounts);
+    return {
+      ok: true,
+      usedLocalFallback: true,
+      user: resolvedUser,
+      stateData: {
+        ...loadedData,
+        dokumen: ensureSharedOrganizationDocs(loadedData.dokumen, resolvedUser.id),
+      },
+      sessionMeta: {
+        accountKey,
+        userId: resolvedUser.id,
+        normalizedName,
+        authVerifier,
+        passwordHash,
+      },
+    };
+  }
+
+  if (localMatch) {
+    const localPwd = (localMatch.password || '').trim();
+    if (localPwd !== '' && localPwd !== cleanPassword) {
+      return {
+        ok: false,
+        error: 'Password tidak sesuai. Silakan periksa kembali password Anda.',
+      };
+    }
+
+    const enforcedRole = resolveEnforcedRoleFields(cleanName);
+    const resolvedUser: User = {
+      ...localMatch,
+      name: cleanName,
+      password: cleanPassword,
+      lastActive: 'Aktif Sekarang',
+      ...enforcedRole,
+    };
+    const loadedData = loadAccountAppData(resolvedUser, localAccounts);
+    return {
+      ok: true,
+      usedLocalFallback: true,
+      user: resolvedUser,
+      stateData: {
+        ...loadedData,
+        dokumen: ensureSharedOrganizationDocs(loadedData.dokumen, resolvedUser.id),
+      },
+      sessionMeta: {
+        accountKey,
+        userId: resolvedUser.id,
+        normalizedName,
+        authVerifier,
+        passwordHash,
+      },
+    };
+  }
+
+  return null;
+};
+
 export const saveAccountStateToCloud = async (
   sessionMeta: CloudSessionMeta,
   stateData: AppStateData
@@ -846,6 +980,19 @@ export const updateAccountCredentialsInCloud = async (
 };
 
 export const syncLegacyLocalAccountsToCloud = async (localAccounts: User[]): Promise<void> => {
+  if (localAccounts.length === 0) return;
+  if (typeof window !== 'undefined') {
+    try {
+      if (localStorage.getItem(LEGACY_MIGRATED_KEY) === 'done') {
+        return;
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  let encounteredQuotaOrTransientError = false;
+
   for (const acc of localAccounts) {
     const cleanName = (acc.name || '').trim().replace(/\s+/g, ' ');
     const cleanPassword = (acc.password || '').trim();
@@ -883,7 +1030,19 @@ export const syncLegacyLocalAccountsToCloud = async (localAccounts: User[]): Pro
       });
       await batch.commit();
     } catch (error) {
+      if (isFirestoreTransientOrQuotaError(error)) {
+        encounteredQuotaOrTransientError = true;
+        break;
+      }
       handleFirestoreError(error, OperationType.WRITE, docPath);
+    }
+  }
+
+  if (!encounteredQuotaOrTransientError && typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(LEGACY_MIGRATED_KEY, 'done');
+    } catch {
+      // Ignore
     }
   }
 };
@@ -920,22 +1079,26 @@ export const syncSharedDocsAcrossAllOfficialAccounts = async (
 ): Promise<void> => {
   if (!force && typeof window !== 'undefined') {
     try {
-      if (sessionStorage.getItem(SHARED_DOCS_BACKFILL_KEY) === 'done') {
+      if (localStorage.getItem(SHARED_DOCS_BACKFILL_KEY) === 'done') {
         return;
       }
     } catch {
-      // Ignore sessionStorage restrictions
+      // Ignore storage restrictions
     }
   }
   if (sharedDocsSyncPromise) return sharedDocsSyncPromise;
 
   sharedDocsSyncPromise = (async () => {
+    let hitQuotaLimit = false;
     try {
       let serverExists = false;
       try {
         const serverSnap = await getDoc(doc(db, 'servers', MPM_UIB_SERVER_KEY));
         serverExists = serverSnap.exists();
-      } catch {
+      } catch (err) {
+        if (isFirestoreQuotaExceededError(err)) {
+          return;
+        }
         serverExists = false;
       }
 
@@ -1052,13 +1215,17 @@ export const syncSharedDocsAcrossAllOfficialAccounts = async (
               }
             }
           }
-        } catch {
+        } catch (err) {
+          if (isFirestoreQuotaExceededError(err)) {
+            hitQuotaLimit = true;
+            break;
+          }
           // Skip individual account if rules/authVerifier differ (e.g., user changed password);
           // client-side hydration still guarantees immediate visibility upon login.
         }
       }
 
-      if (serverExists) {
+      if (!hitQuotaLimit && serverExists) {
         try {
           const clientsQuery = query(
             collection(db, 'servers', MPM_UIB_SERVER_KEY, 'clients'),
@@ -1086,8 +1253,11 @@ export const syncSharedDocsAcrossAllOfficialAccounts = async (
                   updatedAt: serverTimestamp(),
                 });
               }
-            } catch {
-              // Skip individual custom client feed if rules reject
+            } catch (err) {
+              if (isFirestoreQuotaExceededError(err)) {
+                hitQuotaLimit = true;
+                break;
+              }
             }
           }
         } catch {
@@ -1095,9 +1265,9 @@ export const syncSharedDocsAcrossAllOfficialAccounts = async (
         }
       }
 
-      if (typeof window !== 'undefined') {
+      if (!hitQuotaLimit && typeof window !== 'undefined') {
         try {
-          sessionStorage.setItem(SHARED_DOCS_BACKFILL_KEY, 'done');
+          localStorage.setItem(SHARED_DOCS_BACKFILL_KEY, 'done');
         } catch {
           // Ignore
         }
