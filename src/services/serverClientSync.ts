@@ -24,6 +24,11 @@ import {
 import { ensureSharedOrganizationDocs } from './sharedDocuments';
 
 const MAX_FEED_BYTES = 750_000;
+const LOCAL_SERVER_FEEDS_KEY = 'siaksi_local_server_feeds_v1';
+const LOCAL_FEED_CHANNEL = 'siaksi_server_feeds_channel_v1';
+
+let canonicalServerVerified = false;
+const knownExistingFeedKeys = new Set<string>();
 
 export const normalizeServerCode = (code: string): string =>
   code
@@ -70,11 +75,15 @@ export interface ServerActivationResult {
 }
 
 export const ensureCanonicalMpmServerExists = async (): Promise<void> => {
+  if (canonicalServerVerified) return;
   const docPath = `servers/${MPM_UIB_SERVER_KEY}`;
   try {
     const serverRef = doc(db, 'servers', MPM_UIB_SERVER_KEY);
     const snap = await getDoc(serverRef);
-    if (snap.exists()) return;
+    if (snap.exists()) {
+      canonicalServerVerified = true;
+      return;
+    }
     await setDoc(serverRef, {
       serverKey: MPM_UIB_SERVER_KEY,
       serverCode: MPM_UIB_SERVER_CODE,
@@ -84,7 +93,12 @@ export const ensureCanonicalMpmServerExists = async (): Promise<void> => {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    canonicalServerVerified = true;
   } catch (error) {
+    const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    if (msg.includes('quota') || msg.includes('resource-exhausted')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, docPath);
   }
 };
@@ -266,6 +280,120 @@ export const buildClientFeedPayload = (params: {
   return basePayload;
 };
 
+export const saveLocalServerClientFeed = (params: {
+  serverKey: string;
+  clientKey: string;
+  state: AppStateData;
+  lastAction?: string;
+}): ServerClientFeed => {
+  const cleanFeed = buildClientFeedPayload(params);
+  const nowMs = Date.now();
+  const localFeed: ServerClientFeed = {
+    ...cleanFeed,
+    createdAt: nowMs,
+    updatedAt: nowMs,
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(LOCAL_SERVER_FEEDS_KEY);
+      const map: Record<string, ServerClientFeed> = raw ? JSON.parse(raw) : {};
+      const existing = map[params.clientKey];
+      map[params.clientKey] = {
+        ...localFeed,
+        createdAt: existing?.createdAt || nowMs,
+      };
+      localStorage.setItem(LOCAL_SERVER_FEEDS_KEY, JSON.stringify(map));
+
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel(LOCAL_FEED_CHANNEL);
+        ch.postMessage({ type: 'FEED_UPDATED', serverKey: params.serverKey, clientKey: params.clientKey });
+        ch.close();
+      }
+    } catch {
+      // Ignore storage quota / restriction errors for oversized local mirror
+    }
+  }
+
+  return localFeed;
+};
+
+export const loadLocalServerClientFeeds = (serverKey: string): ServerClientFeed[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(LOCAL_SERVER_FEEDS_KEY);
+    if (!raw) return [];
+    const map = JSON.parse(raw) as Record<string, ServerClientFeed>;
+    return Object.values(map)
+      .filter((f) => f && f.serverKey === serverKey && f.clientKey)
+      .map((data) => {
+        const mergedDokumen = ensureSharedOrganizationDocs(data.dokumen || []);
+        return {
+          ...data,
+          counts: {
+            ...data.counts,
+            dokumen: mergedDokumen.length,
+          },
+          suratMasuk: data.suratMasuk || [],
+          suratKeluar: data.suratKeluar || [],
+          dokumen: mergedDokumen,
+          proposalLpj: data.proposalLpj || [],
+          transaksi: data.transaksi || [],
+          agenda: data.agenda || [],
+          kejadianPenting: data.kejadianPenting || [],
+        };
+      });
+  } catch {
+    return [];
+  }
+};
+
+export const subscribeLocalServerFeeds = (
+  serverKey: string,
+  onLocalFeeds: (feeds: ServerClientFeed[]) => void
+): Unsubscribe => {
+  if (typeof window === 'undefined') return () => {};
+
+  const emit = () => {
+    onLocalFeeds(loadLocalServerClientFeeds(serverKey));
+  };
+
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key === LOCAL_SERVER_FEEDS_KEY) emit();
+  };
+  window.addEventListener('storage', handleStorage);
+
+  let ch: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    ch = new BroadcastChannel(LOCAL_FEED_CHANNEL);
+    ch.onmessage = (evt) => {
+      if (evt.data?.serverKey === serverKey) emit();
+    };
+  }
+
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    if (ch) ch.close();
+  };
+};
+
+export const mergeServerFeeds = (
+  remoteFeeds: ServerClientFeed[],
+  localFeeds: ServerClientFeed[]
+): ServerClientFeed[] => {
+  const byClient = new Map<string, ServerClientFeed>();
+  remoteFeeds.forEach((f) => byClient.set(f.clientKey, f));
+  localFeeds.forEach((local) => {
+    const remote = byClient.get(local.clientKey);
+    if (!remote || toMillisSafe(local.updatedAt) > toMillisSafe(remote.updatedAt)) {
+      byClient.set(local.clientKey, local);
+    }
+  });
+  return Array.from(byClient.values()).sort(
+    (a, b) => toMillisSafe(b.updatedAt) - toMillisSafe(a.updatedAt)
+  );
+};
+
 export const syncClientStateToServer = async (params: {
   serverKey: string;
   clientKey: string;
@@ -277,32 +405,47 @@ export const syncClientStateToServer = async (params: {
   const feedRef = doc(db, 'servers', serverKey, 'clients', clientKey);
   const cleanFeed = buildClientFeedPayload(params);
 
+  // Always mirror locally for same-browser resilience
+  saveLocalServerClientFeed(params);
+
   try {
-    if (serverKey === MPM_UIB_SERVER_KEY) {
+    if (serverKey === MPM_UIB_SERVER_KEY && !canonicalServerVerified) {
       await ensureCanonicalMpmServerExists();
     }
-    const existingSnap = await getDoc(feedRef);
-    if (existingSnap.exists()) {
-      await updateDoc(feedRef, {
-        clientName: cleanFeed.clientName,
-        clientDivision: cleanFeed.clientDivision,
-        lastAction: cleanFeed.lastAction,
-        counts: cleanFeed.counts,
-        suratMasuk: cleanFeed.suratMasuk,
-        suratKeluar: cleanFeed.suratKeluar,
-        dokumen: cleanFeed.dokumen,
-        proposalLpj: cleanFeed.proposalLpj,
-        transaksi: cleanFeed.transaksi,
-        agenda: cleanFeed.agenda,
-        kejadianPenting: cleanFeed.kejadianPenting,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(feedRef, {
-        ...cleanFeed,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+
+    const updatePayload = {
+      clientName: cleanFeed.clientName,
+      clientDivision: cleanFeed.clientDivision,
+      lastAction: cleanFeed.lastAction,
+      counts: cleanFeed.counts,
+      suratMasuk: cleanFeed.suratMasuk,
+      suratKeluar: cleanFeed.suratKeluar,
+      dokumen: cleanFeed.dokumen,
+      proposalLpj: cleanFeed.proposalLpj,
+      transaksi: cleanFeed.transaksi,
+      agenda: cleanFeed.agenda,
+      kejadianPenting: cleanFeed.kejadianPenting,
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      await updateDoc(feedRef, updatePayload);
+      knownExistingFeedKeys.add(clientKey);
+    } catch (updateErr) {
+      const msg = (updateErr instanceof Error ? updateErr.message : String(updateErr)).toLowerCase();
+      if (msg.includes('not-found') || msg.includes('no document to update') || !knownExistingFeedKeys.has(clientKey)) {
+        if (msg.includes('quota') || msg.includes('resource-exhausted')) {
+          throw updateErr;
+        }
+        await setDoc(feedRef, {
+          ...cleanFeed,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        knownExistingFeedKeys.add(clientKey);
+      } else {
+        throw updateErr;
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, docPath);
@@ -356,6 +499,10 @@ export const subscribeToServerClients = (
     },
     (error) => {
       if (onError) onError(error);
+      const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+      if (msg.includes('quota') || msg.includes('resource-exhausted')) {
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, colPath);
     }
   );

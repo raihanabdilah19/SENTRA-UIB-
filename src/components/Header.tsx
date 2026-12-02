@@ -28,6 +28,8 @@ export const Header: React.FC = () => {
     markAllNotificationsAsRead,
     setCurrentTab,
     serverSyncStatus,
+    cloudSyncError,
+    syncClientNow,
     serverClients,
   } = useApp();
 
@@ -139,9 +141,15 @@ export const Header: React.FC = () => {
             </span>
           </button>
         ) : (
-          <div
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 text-[10.5px] sm:text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
-            title="Setiap unggahan otomatis terkirim ke Server mpm_uib"
+          <button
+            type="button"
+            onClick={() => void syncClientNow()}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 text-[10.5px] sm:text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+            title={
+              cloudSyncError
+                ? `${cloudSyncError} Klik untuk coba kirim ulang ke Server.`
+                : 'Setiap unggahan otomatis terkirim ke Server mpm_uib (Klik untuk sinkron manual)'
+            }
           >
             <Radio
               className={`w-3.5 h-3.5 shrink-0 ${
@@ -155,14 +163,31 @@ export const Header: React.FC = () => {
             <span className="truncate max-w-[140px] sm:max-w-none">
               CLIENT &rarr; MPM-UIB
             </span>
-          </div>
+          </button>
         )}
 
         {/* Real-time Cloud Sync Pill (Desktop) */}
-        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+        <div
+          className={`hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-medium ${
+            serverSyncStatus === 'error' || cloudSyncError
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/50 text-amber-700 dark:text-amber-300'
+              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300'
+          }`}
+          title={cloudSyncError || 'Data tersimpan lokal dan cloud'}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              serverSyncStatus === 'error' || cloudSyncError
+                ? 'bg-amber-500'
+                : 'bg-emerald-500 animate-pulse'
+            }`}
+          />
           <Cloud className="w-3.5 h-3.5" />
-          <span>Tersimpan Otomatis</span>
+          <span>
+            {serverSyncStatus === 'error' || cloudSyncError
+              ? 'Tersimpan Lokal (Cloud Penuh)'
+              : 'Tersimpan Otomatis'}
+          </span>
         </div>
 
         {/* Notification Bell Dropdown */}

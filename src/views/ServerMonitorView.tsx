@@ -129,6 +129,8 @@ export const ServerMonitorView: React.FC = () => {
     state,
     serverClients,
     serverSyncStatus,
+    cloudSyncError,
+    retryCloudSync,
     importClientRecordToServer,
     setCurrentTab,
     showToast,
@@ -696,9 +698,31 @@ export const ServerMonitorView: React.FC = () => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-emerald-200 text-[11px] font-bold">
-                <Radio className={`w-3.5 h-3.5 ${serverSyncStatus === 'error' ? 'text-red-300' : 'animate-pulse text-emerald-300'}`} />
-                {serverSyncStatus === 'error' ? 'Koneksi Terputus' : 'Real-Time Sync Aktif'}
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                  serverSyncStatus === 'error'
+                    ? 'bg-red-500/25 border-red-300/40 text-red-100'
+                    : serverSyncStatus === 'syncing'
+                    ? 'bg-amber-500/25 border-amber-300/40 text-amber-100'
+                    : 'bg-emerald-400/20 border-emerald-300/30 text-emerald-200'
+                }`}
+              >
+                <Radio
+                  className={`w-3.5 h-3.5 ${
+                    serverSyncStatus === 'error'
+                      ? 'text-red-300'
+                      : serverSyncStatus === 'syncing'
+                      ? 'animate-pulse text-amber-300'
+                      : 'animate-pulse text-emerald-300'
+                  }`}
+                />
+                {serverSyncStatus === 'error'
+                  ? cloudSyncError?.includes('Quota exceeded')
+                    ? 'Kuota Cloud Penuh'
+                    : 'Koneksi Terputus'
+                  : serverSyncStatus === 'syncing'
+                  ? 'Menghubungkan Cloud...'
+                  : 'Real-Time Sync Aktif'}
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-blue-100 text-[11px] font-semibold">
                 <Users className="w-3.5 h-3.5" />
@@ -745,6 +769,29 @@ export const ServerMonitorView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {(serverSyncStatus === 'error' || cloudSyncError) && (
+        <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-bold">
+                {cloudSyncError || 'Sinkronisasi cloud antar-perangkat sementara terhenti.'}
+              </p>
+              <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90">
+                Data dari Client pada perangkat/browser yang sama tetap langsung masuk. Sinkronisasi lintas-perangkat akan pulih otomatis saat kuota harian Firestore reset keesokan harinya.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void retryCloudSync()}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 cursor-pointer transition-colors"
+          >
+            Coba Hubungkan Ulang
+          </button>
+        </div>
+      )}
 
       {/* Summary Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

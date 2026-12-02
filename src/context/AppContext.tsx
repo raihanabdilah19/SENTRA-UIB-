@@ -39,7 +39,11 @@ import {
   ensureCanonicalMpmServerExists,
   getImportedSuratMasukId,
   isSuratKeluarAddressedToMpm,
+  loadLocalServerClientFeeds,
+  mergeServerFeeds,
+  saveLocalServerClientFeed,
   ServerImportCategory,
+  subscribeLocalServerFeeds,
   subscribeToServerClients,
   syncClientStateToServer,
   toMillisSafe,
@@ -151,6 +155,8 @@ interface AppContextType {
   // Server & Client Real-Time Collaboration
   serverClients: ServerClientFeed[];
   serverSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  cloudSyncError: string | null;
+  retryCloudSync: () => Promise<void>;
   syncClientNow: () => Promise<boolean>;
   importClientRecordToServer: (
     feed: ServerClientFeed,
@@ -238,9 +244,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   );
   const [serverClients, setServerClients] = useState<ServerClientFeed[]>([]);
   const [serverSyncStatus, setServerSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [syncRetryNonce, setSyncRetryNonce] = useState(0);
 
   const isApplyingRemoteRef = useRef(false);
   const cloudQuotaExhaustedRef = useRef(false);
+  const remoteFeedsCacheRef = useRef<ServerClientFeed[]>([]);
   const cloudSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clientPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClientActionRef = useRef<string>('Sinkronisasi data Client');
@@ -348,8 +357,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     if (enforced.accountMode === 'server') {
       if (!cloudQuotaExhaustedRef.current) {
-        void ensureCanonicalMpmServerExists().catch(() => {});
-        void syncSharedDocsAcrossAllOfficialAccounts();
+        void ensureCanonicalMpmServerExists()
+          .then(() => {
+            void syncSharedDocsAcrossAllOfficialAccounts();
+          })
+          .catch((err) => {
+            if (isFirestoreQuotaExceededError(err)) {
+              cloudQuotaExhaustedRef.current = true;
+              setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
+              setServerSyncStatus('error');
+            }
+          });
       }
     } else if (
       enforced.accountMode === 'client' &&
@@ -425,6 +443,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           setTimeout(() => {
             isApplyingRemoteRef.current = false;
           }, 50);
+        },
+        (err) => {
+          if (isFirestoreQuotaExceededError(err)) {
+            cloudQuotaExhaustedRef.current = true;
+            setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
+            setServerSyncStatus('error');
+            if (unsubscribe) {
+              unsubscribe();
+              unsubscribe = undefined;
+            }
+          }
         }
       );
     } catch (err) {
@@ -433,14 +462,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, [isAuthenticated, cloudSession?.accountKey]);
+  }, [isAuthenticated, cloudSession?.accountKey, syncRetryNonce]);
 
   // Auto-save to localStorage immediately & debounce sync to Firestore cloud + Client->Server feed
   useEffect(() => {
     if (!isAuthenticated) return;
     saveAppData(state);
 
-    if (isApplyingRemoteRef.current || !cloudSession || cloudQuotaExhaustedRef.current) return;
+    if (isApplyingRemoteRef.current || !cloudSession) return;
+
+    const activeMode = state.currentUser.accountMode || 'client';
+    const targetServerKey = state.currentUser.serverKey;
+    const actionLabel = lastClientActionRef.current;
+
+    if (activeMode === 'client' && targetServerKey && cloudSession.accountKey) {
+      saveLocalServerClientFeed({
+        serverKey: targetServerKey,
+        clientKey: cloudSession.accountKey,
+        state,
+        lastAction: actionLabel,
+      });
+    }
+
+    if (cloudQuotaExhaustedRef.current) {
+      setServerSyncStatus('error');
+      return;
+    }
+
     if (cloudSyncTimerRef.current) {
       clearTimeout(cloudSyncTimerRef.current);
     }
@@ -450,19 +498,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       void saveAccountStateToCloud(sessionSnapshot, stateSnapshot).catch((err) => {
         if (isFirestoreQuotaExceededError(err)) {
           cloudQuotaExhaustedRef.current = true;
+          setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
+          setServerSyncStatus('error');
         }
         console.warn('Cloud auto-sync failed:', err);
       });
     }, 500);
 
-    const activeMode = state.currentUser.accountMode || 'client';
-    const targetServerKey = state.currentUser.serverKey;
     if (activeMode === 'client' && targetServerKey && sessionSnapshot.accountKey) {
       if (clientPushTimerRef.current) {
         clearTimeout(clientPushTimerRef.current);
       }
       setServerSyncStatus('syncing');
-      const actionLabel = lastClientActionRef.current;
       clientPushTimerRef.current = setTimeout(() => {
         void syncClientStateToServer({
           serverKey: targetServerKey,
@@ -472,10 +519,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         })
           .then(() => {
             setServerSyncStatus('synced');
+            setCloudSyncError(null);
           })
           .catch((err) => {
             if (isFirestoreQuotaExceededError(err)) {
               cloudQuotaExhaustedRef.current = true;
+              setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
             }
             console.warn('Client->Server sync failed:', err);
             setServerSyncStatus('error');
@@ -569,11 +618,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   }, [state.integrations.emailSmtpEnabled, state.integrations.notificationEmail, state.currentUser.name]);
 
-  // Real-time Server listener for incoming Client data
+  // Real-time Server listener for incoming Client data (Firestore + local same-browser mirror fallback)
   useEffect(() => {
     const activeMode = state.currentUser.accountMode || 'client';
     const activeServerKey = state.currentUser.serverKey;
-    if (!isAuthenticated || activeMode !== 'server' || !activeServerKey || cloudQuotaExhaustedRef.current) {
+    if (!isAuthenticated || activeMode !== 'server' || !activeServerKey) {
+      remoteFeedsCacheRef.current = [];
       setServerClients([]);
       prevFeedTimestampsRef.current = {};
       initialServerSnapshotLoadedRef.current = false;
@@ -583,56 +633,97 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     initialServerSnapshotLoadedRef.current = false;
     prevFeedTimestampsRef.current = {};
 
-    let unsubscribe: (() => void) | undefined;
+    const applyMergedFeeds = (remoteFeeds: ServerClientFeed[], localFeeds: ServerClientFeed[]) => {
+      const merged = mergeServerFeeds(remoteFeeds, localFeeds);
+      setServerClients(merged);
+
+      if (!initialServerSnapshotLoadedRef.current) {
+        const initialMap: Record<string, number> = {};
+        merged.forEach((f) => {
+          initialMap[f.clientKey] = toMillisSafe(f.updatedAt);
+        });
+        prevFeedTimestampsRef.current = initialMap;
+        initialServerSnapshotLoadedRef.current = true;
+        return;
+      }
+
+      merged.forEach((f) => {
+        const nextMs = toMillisSafe(f.updatedAt);
+        const prevMs = prevFeedTimestampsRef.current[f.clientKey] || 0;
+        if (nextMs > prevMs) {
+          prevFeedTimestampsRef.current[f.clientKey] = nextMs;
+          showToast(
+            `Data Baru dari Client: ${f.clientName}`,
+            f.lastAction || 'Client memperbarui data.',
+            'info'
+          );
+          addNotification({
+            title: `Input Client (${f.clientName})`,
+            message: f.lastAction || 'Client mengirimkan pembaruan data baru ke Server.',
+            type: 'system',
+            linkTo: 'server-monitor',
+          });
+        }
+      });
+    };
+
+    applyMergedFeeds(remoteFeedsCacheRef.current, loadLocalServerClientFeeds(activeServerKey));
+
+    const unsubscribeLocal = subscribeLocalServerFeeds(activeServerKey, (localFeeds) => {
+      applyMergedFeeds(remoteFeedsCacheRef.current, localFeeds);
+    });
+
+    if (cloudQuotaExhaustedRef.current) {
+      setServerSyncStatus('error');
+      setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
+      return () => {
+        unsubscribeLocal();
+      };
+    }
+
+    let unsubscribeRemote: (() => void) | undefined;
     try {
-      unsubscribe = subscribeToServerClients(
+      setServerSyncStatus('syncing');
+      unsubscribeRemote = subscribeToServerClients(
         activeServerKey,
         (feeds) => {
-          setServerClients(feeds);
+          remoteFeedsCacheRef.current = feeds;
           setServerSyncStatus('synced');
-
-          if (!initialServerSnapshotLoadedRef.current) {
-            const initialMap: Record<string, number> = {};
-            feeds.forEach((f) => {
-              initialMap[f.clientKey] = toMillisSafe(f.updatedAt);
-            });
-            prevFeedTimestampsRef.current = initialMap;
-            initialServerSnapshotLoadedRef.current = true;
-            return;
-          }
-
-          feeds.forEach((f) => {
-            const nextMs = toMillisSafe(f.updatedAt);
-            const prevMs = prevFeedTimestampsRef.current[f.clientKey] || 0;
-            if (nextMs > prevMs) {
-              prevFeedTimestampsRef.current[f.clientKey] = nextMs;
-              showToast(
-                `Data Baru dari Client: ${f.clientName}`,
-                f.lastAction || 'Client memperbarui data.',
-                'info'
-              );
-              addNotification({
-                title: `Input Client (${f.clientName})`,
-                message: f.lastAction || 'Client mengirimkan pembaruan data baru ke Server.',
-                type: 'system',
-                linkTo: 'server-monitor',
-              });
-            }
-          });
+          setCloudSyncError(null);
+          applyMergedFeeds(feeds, loadLocalServerClientFeeds(activeServerKey));
         },
         (err) => {
           console.warn('Server client subscription error:', err);
+          if (isFirestoreQuotaExceededError(err)) {
+            cloudQuotaExhaustedRef.current = true;
+            setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
+            if (unsubscribeRemote) {
+              unsubscribeRemote();
+              unsubscribeRemote = undefined;
+            }
+          } else {
+            setCloudSyncError('Koneksi sinkronisasi cloud terganggu.');
+          }
           setServerSyncStatus('error');
         }
       );
     } catch (err) {
       console.warn('Failed to subscribe server clients:', err);
+      setServerSyncStatus('error');
     }
 
     return () => {
-      if (unsubscribe) unsubscribe();
+      unsubscribeLocal();
+      if (unsubscribeRemote) unsubscribeRemote();
     };
-  }, [isAuthenticated, state.currentUser.accountMode, state.currentUser.serverKey, showToast, addNotification]);
+  }, [
+    isAuthenticated,
+    state.currentUser.accountMode,
+    state.currentUser.serverKey,
+    syncRetryNonce,
+    showToast,
+    addNotification,
+  ]);
 
   const getMergedAccounts = (): User[] => {
     const stored = getRegisteredAccounts();
@@ -768,6 +859,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             isApplyingRemoteRef.current = false;
           }, 50);
 
+          if (loggedUser.accountMode === 'client' && loggedUser.serverKey) {
+            saveLocalServerClientFeed({
+              serverKey: loggedUser.serverKey,
+              clientKey: fallbackRes.sessionMeta.accountKey,
+              state: finalState,
+              lastAction: `Client ${loggedUser.name} masuk (mode lokal sementara)`,
+            });
+          }
+          setServerSyncStatus('error');
+          setCloudSyncError(
+            isFirestoreQuotaExceededError(err)
+              ? 'Batas kuota harian Firestore tercapai (Quota exceeded.).'
+              : 'Koneksi cloud sedang terganggu.'
+          );
           setCurrentTabState(loggedUser.accountMode === 'server' ? 'server-monitor' : 'dashboard');
           setActiveModal(null);
           showToast(
@@ -1034,8 +1139,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!isAuthenticated || !cloudSession) return false;
     const serverKey = state.currentUser.serverKey;
     if (!serverKey) return false;
+
+    cloudQuotaExhaustedRef.current = false;
+    saveLocalServerClientFeed({
+      serverKey,
+      clientKey: cloudSession.accountKey,
+      state,
+      lastAction: lastClientActionRef.current || 'Sinkronisasi manual Client',
+    });
+
     try {
       setServerSyncStatus('syncing');
+      await saveAccountStateToCloud(cloudSession, state);
       await syncClientStateToServer({
         serverKey,
         clientKey: cloudSession.accountKey,
@@ -1043,6 +1158,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         lastAction: lastClientActionRef.current || 'Sinkronisasi manual Client',
       });
       setServerSyncStatus('synced');
+      setCloudSyncError(null);
       showToast('Sinkronisasi Berhasil', `Data berhasil dikirim ke Server ${state.currentUser.serverCode}.`, 'success');
       return true;
     } catch (err) {
@@ -1050,16 +1166,39 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setServerSyncStatus('error');
       if (isFirestoreQuotaExceededError(err)) {
         cloudQuotaExhaustedRef.current = true;
+        setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
         showToast(
           'Kuota Cloud Penuh (Quota exceeded.)',
           'Batas baca/tulis harian Firestore sedang penuh hingga reset esok hari. Data tetap aman tersimpan di perangkat.',
           'warning'
         );
       } else {
+        setCloudSyncError('Gagal menghubungi server cloud.');
         showToast('Sinkronisasi Gagal', 'Gagal mengirim data ke Server. Periksa koneksi internet.', 'error');
       }
       return false;
     }
+  };
+
+  const retryCloudSync = async (): Promise<void> => {
+    cloudQuotaExhaustedRef.current = false;
+    setCloudSyncError(null);
+    if ((state.currentUser.accountMode || 'client') === 'server') {
+      setSyncRetryNonce((n) => n + 1);
+      if (cloudSession) {
+        try {
+          await saveAccountStateToCloud(cloudSession, state);
+        } catch (err) {
+          if (isFirestoreQuotaExceededError(err)) {
+            cloudQuotaExhaustedRef.current = true;
+            setCloudSyncError('Batas kuota harian Firestore tercapai (Quota exceeded.).');
+            setServerSyncStatus('error');
+          }
+        }
+      }
+      return;
+    }
+    await syncClientNow();
   };
 
   const importClientRecordToServer = (
@@ -1725,6 +1864,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         switchUser,
         serverClients,
         serverSyncStatus,
+        cloudSyncError,
+        retryCloudSync,
         syncClientNow,
         importClientRecordToServer,
         addSuratMasuk,

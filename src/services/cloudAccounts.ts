@@ -875,6 +875,32 @@ export const saveAccountStateToCloud = async (
     });
     await batch.commit();
   } catch (error) {
+    const errMsg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    if (errMsg.includes('not-found') || errMsg.includes('no document to update')) {
+      try {
+        const createBatch = writeBatch(db);
+        createBatch.set(doc(db, 'accountSecrets', sessionMeta.accountKey), {
+          accountKey: sessionMeta.accountKey,
+          authVerifier: sessionMeta.authVerifier,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        createBatch.set(doc(db, 'accounts', sessionMeta.accountKey), {
+          accountKey: sessionMeta.accountKey,
+          userId: sessionMeta.userId,
+          normalizedName: sessionMeta.normalizedName,
+          displayName: payload.currentUser.name,
+          passwordHash: sessionMeta.passwordHash,
+          statePayload: payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await createBatch.commit();
+        return { trimmedLargeAttachments };
+      } catch (createErr) {
+        handleFirestoreError(createErr, OperationType.WRITE, docPath);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, docPath);
   }
 
@@ -1051,7 +1077,8 @@ export const subscribeToAccountCloud = (
   accountKey: string,
   activeUser: User,
   localAccounts: User[],
-  onRemoteUpdate: (remoteState: AppStateData) => void
+  onRemoteUpdate: (remoteState: AppStateData) => void,
+  onError?: (err: unknown) => void
 ): Unsubscribe => {
   const docPath = `accounts/${accountKey}`;
   return onSnapshot(
@@ -1066,6 +1093,10 @@ export const subscribeToAccountCloud = (
       onRemoteUpdate(hydrated);
     },
     (error) => {
+      if (onError) onError(error);
+      if (isFirestoreQuotaExceededError(error)) {
+        return;
+      }
       handleFirestoreError(error, OperationType.GET, docPath);
     }
   );
